@@ -1,20 +1,28 @@
-# English Companion — local prototype
+# English Companion — Giáo trình TOEIC 650 cho người mất gốc
 
 Run with Node.js 20 or newer:
 
 ```sh
-cd /home/bss/Desktop/eng/english-companion
 npm run dev
 ```
 
-Open http://localhost:3000. Server binds to loopback only. No dependencies or API keys required.
+Open http://localhost:3000. Server binds to loopback only (`127.0.0.1`). No dependencies or API keys required.
 
-Includes 20 conversation prompts, scripted follow-ups, browser speech recognition and speech synthesis when supported, editable transcripts, hints, settings, and local browser history. Speech recognition may use the browser vendor's online service. No audio recordings are stored by this app.
+## Cấu trúc giáo trình TOEIC 650 (từ mất gốc 0 → 650)
 
-Offline correction now checks a limited set of common English grammar patterns after each submitted turn. It shows the original, a suggested correction, Vietnamese explanations, playback and a separate retry flow. Suggestions and retries are saved with the conversation; progress includes suggestions for review. A no-match result does not certify correctness. Review recognized text before submitting; pronunciation is not assessed.
+- **Lộ trình 3 chặng (`dist/curriculum.mjs`)**:
+  - **Chặng 1 (0 → 350)**: Lấy lại gốc 4 từ loại (N/V/Adj/Adv), 3 thì cơ bản, từ vựng văn phòng & mua bán, làm quen Part 1–2 và Part 5 cơ bản.
+  - **Chặng 2 (350 → 500)**: Hiện tại hoàn thành, Câu bị động, Giới từ & Liên từ (`because/because of`, `although/despite`), Part 2–4 nền tảng, Part 6–7 email đơn.
+  - **Chặng 3 (500 → 650)**: Mệnh đề quan hệ, Phân từ (`V-ing/V-ed`), Câu điều kiện & đảo ngữ `Should`, bẫy đồng âm Part 2, paraphrase Part 3–4 và đọc hiểu đoạn kép Part 7.
+- **Lấy gốc (Ngữ pháp & Từ vựng)**: 6 chuyên đề ngữ pháp kèm bài kiểm tra nhanh có giải thích tiếng Việt + 40 từ vựng TOEIC cốt lõi theo 5 chủ đề có phát âm và đánh dấu đã thuộc.
+- **Listening (Part 1–4)**: Bài luyện theo từng Part (kèm minh họa SVG cho Part 1, đọc phân vai cho Part 3), tùy chỉnh tốc độ `0.75× Mất gốc` / `0.9×` / `1× Chuẩn`, transcript song ngữ và giải thích bẫy.
+- **Reading (Part 5–7)**: Part 5 (Chặng 1–3), Part 6 điền đoạn văn, Part 7 đoạn đơn và đoạn kép (Double Passage) kèm giải thích chi tiết từng câu.
+- **Speaking công sở bổ trợ**: Giữ nguyên hội thoại với Alex, khung câu gợi ý cho người mất gốc và bộ sửa lỗi ngữ pháp offline (`dist/corrections.mjs`).
 
-Run correction checks with `node --test corrections.test.mjs`.
+Run tests with:
 
-The home page now targets IELTS 6.5 overall as a learning goal, with dedicated Speaking, Listening, Reading and Writing sections. Suggested time allocation is 40% speaking, 40% listening and 20% reading/writing. Speaking reuses conversation practice and corrections. Listening offers two authored passages via browser speech synthesis, answer checking and optional transcripts. Reading offers two authored passages and questions. Writing saves drafts and completed submissions. Study attempts appear in Progress and can be cleared in Settings. These are foundation exercises, not official IELTS exams or band estimates; a full assessment and curriculum are not implemented.
+```sh
+node --test corrections.test.mjs
+```
 
-This is a functional prototype, not the complete learning platform: no AI provider, general contextual grammar correction, pronunciation scoring, assessment or spaced repetition is connected yet. History is per browser and can be deleted in Settings. The existing `.openai/hosting.json` is unused by the local server.
+Note: These are foundation TOEIC curriculum exercises using browser speech synthesis and offline grammar rules; full timed 200-question mock tests, official score estimates, and pronunciation scoring are not connected yet.

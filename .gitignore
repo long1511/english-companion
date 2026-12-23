@@ -25,3 +25,9 @@ coverage/
 Thumbs.db
 
 # Note: dist/ is hand-written source served by server.mjs — keep it tracked.
+
+# Local large course media & archives (do not commit to Git / upload to Vercel)
+NSTH-TOEICThầnTốcDànhChoNgườiMấtGốc/
+drive-download-*/
+*.rar
+*.mp4

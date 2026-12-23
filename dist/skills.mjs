@@ -1,40 +1,546 @@
-const names=['Speaking','Listening','Reading','Writing'];
-const lessons={
- Listening:[
-  {title:'A change of plans',text:'Hi Anna, this is Ben. Our English club will meet on Thursday this week, not Tuesday. Please arrive at six thirty. We are meeting in room fourteen because the library is closed. Bring a notebook. You do not need to bring a dictionary.',questions:[['Which day will the club meet?','Thursday'],['What time should Anna arrive?','6:30','six thirty','six thirty pm','18:30'],['Which room will they use?','14','fourteen','room fourteen','room 14']]},
-  {title:'A weekend workshop',text:'Welcome to the photography workshop. The morning session starts at nine and covers taking photos outdoors. Lunch is at twelve thirty. After lunch, we will practise editing pictures. The workshop costs twenty pounds, including lunch. Please bring your camera and a laptop.',questions:[['When does the morning session start?','9','nine','9:00','nine am'],['How much does the workshop cost in pounds?','20','twenty','twenty pounds','20 pounds'],['What will participants practise after lunch?','editing pictures','editing photos','photo editing']]},
- ],
- Reading:[
-  {title:'A greener commute',text:'When a small software company moved closer to a railway station, it introduced flexible starting times. Staff could arrive between eight and ten. Six months later, a survey found that more employees were travelling by train. However, some still drove because their homes were far from a station. The company also installed bicycle parking, but it did not provide free bicycles.',questions:[['Could staff start work at nine? (Yes/No)','yes'],['Did all employees stop driving? (Yes/No)','no'],['Did the company provide free bicycles? (Yes/No)','no']]},
-  {title:'Learning in short sessions',text:'A community centre offered two language courses. One met once a week for two hours. The other met four times a week for thirty minutes. Both courses used the same materials. Learners in the shorter sessions reported finding it easier to remember new phrases. The organiser warned that this was based on feedback, not a formal test. She plans to compare test results next term.',questions:[['How many times a week did the shorter course meet?','4','four'],['Did both courses use the same materials? (Yes/No)','yes'],['Were test results already compared? (Yes/No)','no']]},
- ]
-};
-const normalize=s=>s.toLowerCase().trim().replace(/[.!?]+$/,'').replace(/\s+/g,' ');
-export function studySummary(data){return names.map(name=>({name,count:(data.studyHistory||[]).filter(x=>x.skill===name).length+(name==='Speaking'?data.history.length:0)}))}
-export function renderSkill({page,app,data,save,esc,speak,start}){
- data.studyHistory??=[];data.studyDrafts??={};
- const skill=names.find(x=>x.toLowerCase()===page);if(!skill)return;
- app.insertAdjacentHTML('beforeend',`<span class="eyebrow">IELTS 6.5 · ${['Speaking','Listening'].includes(skill)?'ƯU TIÊN CỦA BẠN':'DUY TRÌ NỀN TẢNG'}</span><h1>${skill}</h1><p>${{Speaking:'Nói rõ ý, mở rộng câu trả lời và luyện lại những lỗi thường gặp.',Listening:'Nghe ý chính, bắt chi tiết rồi đối chiếu với bản chép lời.',Reading:'Đọc để tìm thông tin và phân biệt điều văn bản có thực sự nói.',Writing:'Viết có cấu trúc, lưu bản nháp và tự rà soát lập luận.'}[skill]}</p>`);
- if(skill==='Speaking'){
-  app.insertAdjacentHTML('beforeend',`<div class="hero"><div><span class="eyebrow">TRỌNG TÂM HÔM NAY · 12 PHÚT</span><h2>Trả lời → giải thích → ví dụ</h2><p>Thử nói mà chưa đọc câu mẫu. Kiểm tra bản chép lời trước khi gửi để nhận gợi ý sửa lỗi.</p><button class="primary" id="speaking-start">Luyện nói về bản thân ↗</button></div><div class="orb">〰</div></div><div class="grid">${[[2,'Kể một trải nghiệm','Kể việc đã xảy ra, thêm chi tiết và cảm xúc.'],[8,'Sở thích của bạn','Nêu sở thích, lý do và một ví dụ cụ thể.'],[18,'Trình bày quan điểm','Nêu quan điểm và giải thích lý do.']].map(([id,title,desc])=>`<div class="card"><h3>${title}</h3><p>${desc}</p><button data-speaking="${id}">Bắt đầu</button></div>`).join('')}</div><p class="notice">Bài luyện nền tảng do app biên soạn, chưa phải mô phỏng bài thi IELTS đầy đủ. Sửa lỗi theo quy tắc; chưa chấm band hay phát âm.</p>`);
-  app.querySelector('#speaking-start').onclick=()=>start(0);app.querySelectorAll('[data-speaking]').forEach(b=>b.onclick=()=>start(+b.dataset.speaking));return;
- }
- if(skill==='Writing'){
-  app.insertAdjacentHTML('beforeend',`<div class="card"><h2>Học một mình hay học cùng người khác?</h2><p lang="en">Some people prefer studying alone, while others prefer learning in a group. Discuss both views and give your own opinion.</p><p class="muted">Bài luyện tự biên soạn. Tập viết mở bài, hai góc nhìn kèm ví dụ và kết luận.</p><label for="essay">Bài viết của bạn</label><textarea id="essay" rows="12" placeholder="Viết bằng tiếng Anh…">${esc(data.studyDrafts.writing||'')}</textarea><p id="word-count"></p><button id="save-essay" class="primary">Lưu bài viết</button><p id="essay-status" role="status"></p><details><summary>Danh sách tự kiểm tra</summary><ul><li>Đã trình bày cả hai quan điểm chưa?</li><li>Mỗi đoạn có một ý chính và ví dụ hỗ trợ chưa?</li><li>Kết luận có thể hiện ý kiến của mình không?</li><li>Đã kiểm tra thì, số nhiều và mạo từ chưa?</li></ul></details></div>`);
-  const field=app.querySelector('#essay');const count=()=>{app.querySelector('#word-count').textContent=`${field.value.trim()?field.value.trim().split(/\s+/).length:0} từ · Bản nháp tự lưu trên trình duyệt`;};count();field.oninput=()=>{data.studyDrafts.writing=field.value;save();count()};app.querySelector('#save-essay').onclick=()=>{if(!field.value.trim()){app.querySelector('#essay-status').textContent='Hãy viết bài trước khi lưu.';return}data.studyHistory.push({skill,title:'Học một mình hay học cùng người khác?',text:field.value,at:Date.now()});save();app.querySelector('#essay-status').textContent='Đã lưu trong Tiến bộ. Bài chưa được chấm band.'};return;
- }
- app.insertAdjacentHTML('beforeend',`<label for="lesson">Chọn bài luyện</label><select id="lesson">${lessons[skill].map((l,i)=>`<option value="${i}">${l.title}</option>`).join('')}</select><section id="exercise" class="card section"></section>`);
- const draw=()=>{
-  window.speechSynthesis?.cancel();const index=+app.querySelector('#lesson').value,l=lessons[skill][index],box=app.querySelector('#exercise');let plays=0,revealed=false;
-  box.innerHTML=`<h2>${l.title}</h2>${skill==='Listening'?'<p>Nghe trước, điền câu trả lời rồi xem giải thích.</p><div class="row"><button id="play-audio" class="primary">▶ Nghe bài</button><button id="stop-audio">Dừng</button><span id="play-count" class="muted">Chưa nghe</span></div><p class="muted">Giọng tổng hợp của trình duyệt; bài luyện tự biên soạn, không phải đề thi chính thức.</p>':`<p lang="en">${esc(l.text)}</p>`}<form id="answers">${l.questions.map((q,i)=>`<label for="answer-${i}">${i+1}. ${esc(q[0])}</label><input id="answer-${i}" name="answer-${i}" required autocomplete="off">`).join('')}<button class="primary section">Kiểm tra & lưu kết quả</button></form><div id="results" role="status"></div>${skill==='Listening'?`<details id="transcript"><summary>Xem bản chép lời (gợi ý)</summary><p lang="en">${esc(l.text)}</p></details>`:''}`;
-  if(skill==='Listening'){
-   const btn=box.querySelector('#play-audio');if(!window.speechSynthesis){btn.disabled=true;box.querySelector('#play-count').textContent='Trình duyệt không hỗ trợ giọng đọc. Bạn có thể xem bản chép lời.'}
-   btn.onclick=()=>{plays++;speak(l.text);box.querySelector('#play-count').textContent=`Đã bấm nghe ${plays} lần`};box.querySelector('#stop-audio').onclick=()=>window.speechSynthesis?.cancel();box.querySelector('#transcript').ontoggle=e=>{if(e.target.open)revealed=true};
-  }
-  box.querySelector('#answers').onsubmit=e=>{e.preventDefault();const answers=l.questions.map((_,i)=>box.querySelector(`#answer-${i}`).value.trim()),correct=l.questions.map((q,i)=>q.slice(1).some(a=>normalize(a)===normalize(answers[i]))),score=correct.filter(Boolean).length;
-   data.studyHistory.push({skill,title:l.title,at:Date.now(),score,total:l.questions.length,answers,plays,revealed});save();
-   box.querySelector('#results').innerHTML=`<h3>${score}/${l.questions.length} câu khớp đáp án</h3><p>Đã lưu kết quả luyện tập; không quy đổi sang band IELTS.${revealed?' Bạn đã mở bản chép lời.':''}</p>${l.questions.map((q,i)=>`<p>${correct[i]?'✓':'○'} ${i+1}. Bạn trả lời: ${esc(answers[i])}<br>Đáp án mẫu: <strong>${esc(q[1])}</strong></p>`).join('')}<p class="muted">Cách diễn đạt khác có thể đúng nhưng chưa nằm trong đáp án chấp nhận. Hãy đối chiếu văn bản.</p>`;
-   box.querySelector('button[type="submit"],form button').disabled=true;
+import {
+  GRAMMAR_UNITS,
+  VOCAB_TOPICS,
+  PART1_SVGS,
+  LISTENING_LESSONS,
+  READING_LESSONS,
+  TOEIC_SPEAKING_FRAMES
+} from './curriculum.mjs';
+import { VIDEO_GROUPS, COURSE_VIDEOS, PDF_LABELS } from './videos.mjs';
+import { LESSON_QUIZZES } from './lesson_quizzes.mjs';
+
+export function studySummary(data) {
+  const hist = data.studyHistory || [];
+  return [
+    { key: 'home', label: 'Video bài giảng đã học', count: (data.watchedVideos || []).length, extra: `/ ${COURSE_VIDEOS.length} bài` },
+    { key: 'home', label: 'Từ vựng đã thuộc', count: (data.knownWords || []).length, extra: 'từ vựng TOEIC' },
+    { key: 'home', label: 'Bài tập Ngữ/Nghe/Đọc', count: hist.length, extra: 'lượt làm đã lưu' },
+    { key: 'speaking', label: 'Speaking bổ trợ', count: (data.history || []).length, extra: 'buổi hội thoại' }
+  ];
+}
+
+function renderMcqList({ container, questions, esc, namePrefix, submitLabel, onComplete }) {
+  container.innerHTML = `<form class="mcq-form">${questions.map((item, qi) => `
+    <div class="mcq-group" data-qi="${qi}">
+      <p class="mcq-title" lang="en">${esc(item.q)}</p>
+      <div class="mcq-options">
+        ${item.options.map((opt, oi) => `
+          <label class="mcq-option">
+            <input type="radio" name="${namePrefix}-${qi}" value="${oi}" required>
+            <span lang="en"><strong>${String.fromCharCode(65 + oi)}.</strong> ${esc(opt)}</span>
+          </label>
+        `).join('')}
+      </div>
+      <div class="mcq-feedback" hidden></div>
+    </div>
+  `).join('')}
+  <button type="submit" class="primary section">${esc(submitLabel || 'Kiểm tra & lưu kết quả')}</button>
+  </form><div class="mcq-summary section" role="status"></div>`;
+
+  const form = container.querySelector('.mcq-form');
+  form.onsubmit = e => {
+    e.preventDefault();
+    const answers = questions.map((_, qi) => {
+      const checked = form.querySelector(`input[name="${namePrefix}-${qi}"]:checked`);
+      return checked ? Number(checked.value) : -1;
+    });
+    let score = 0;
+    questions.forEach((item, qi) => {
+      const ok = answers[qi] === item.answer;
+      if (ok) score++;
+      const fb = form.querySelector(`.mcq-group[data-qi="${qi}"] .mcq-feedback`);
+      fb.hidden = false;
+      fb.className = `mcq-feedback explain-box${ok ? '' : ' wrong'}`;
+      const correctLetter = String.fromCharCode(65 + item.answer);
+      fb.innerHTML = `<p><span class="${ok ? 'correct-tag' : 'wrong-tag'}">${ok ? '✓ Chính xác' : `○ Chưa đúng (Đáp án: ${correctLetter})`}</span></p><p>${esc(item.explain)}</p>`;
+    });
+    form.querySelector('button[type="submit"]').disabled = true;
+    const summary = container.querySelector('.mcq-summary');
+    summary.innerHTML = `<div class="explain-box"><strong>Kết quả: ${score}/${questions.length} câu đúng</strong> · Đã lưu vào Tiến bộ.</div>`;
+    onComplete?.({ score, total: questions.length, answers });
   };
- };app.querySelector('#lesson').onchange=draw;draw();
+}
+
+function renderInlinePractice({ container, lesson, data, save, esc, speak, speakSequence }) {
+  const sections = [];
+  const lessonQuiz = LESSON_QUIZZES[lesson.num];
+  const grammarList = (lesson.grammarIds || []).map(id => GRAMMAR_UNITS.find(g => g.id === id)).filter(Boolean);
+  const vocabList = (lesson.vocabIds || []).map(id => VOCAB_TOPICS.find(v => v.id === id)).filter(Boolean);
+  const listeningList = (lesson.listeningIds || []).map(id => LISTENING_LESSONS.find(l => l.id === id)).filter(Boolean);
+  const readingList = (lesson.readingIds || []).map(id => READING_LESSONS.find(r => r.id === id)).filter(Boolean);
+
+  container.innerHTML = '';
+
+  if (lessonQuiz) {
+    const qEl = document.createElement('section');
+    qEl.className = 'card section';
+    qEl.innerHTML = `
+      <span class="badge">BÀI TẬP RIÊNG CHO BÀI ${lesson.num} · ${lessonQuiz.questions.length} CÂU</span>
+      <h3>${esc(lessonQuiz.title)}</h3>
+      <div class="inline-quiz section"></div>
+    `;
+    renderMcqList({
+      container: qEl.querySelector('.inline-quiz'),
+      questions: lessonQuiz.questions,
+      esc,
+      namePrefix: `b${lesson.num}-own`,
+      submitLabel: `Chấm điểm Bài ${lesson.num} & lưu`,
+      onComplete: ({ score, total, answers }) => {
+        data.studyHistory.push({ skill: `Bài ${lesson.num}`, title: lessonQuiz.title, at: Date.now(), score, total, answers });
+        save();
+      }
+    });
+    container.append(qEl);
+  }
+
+  if (!lessonQuiz && !grammarList.length && !vocabList.length && !listeningList.length && !readingList.length) {
+    container.innerHTML = `
+      <div class="card section">
+        <h3>Ghi chú &amp; luyện tập cho ${esc(lesson.title)}</h3>
+        <p class="muted">${esc(lesson.summary || 'Hãy xem kỹ video bài giảng ở trên, ghi lại từ mới hoặc cấu trúc hay gặp, sau đó đánh dấu đã học xong để chuyển sang bài tiếp theo.')}</p>
+      </div>
+    `;
+    return;
+  }
+
+  grammarList.forEach(unit => {
+    const el = document.createElement('section');
+    el.className = 'card section';
+    el.innerHTML = `
+      <span class="badge">NGỮ PHÁP KÈM BÀI · ${esc(unit.stage)}</span>
+      <h3>${esc(unit.title)}</h3>
+      <p>${esc(unit.summary)}</p>
+      <ul class="rule-list">${unit.rules.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+      ${unit.examples.map((ex, i) => `
+        <div class="explain-box">
+          <div class="row" style="justify-content:space-between">
+            <strong lang="en">${esc(ex.en)}</strong>
+            <button type="button" class="play-ex" data-ex="${i}">▶ Nghe</button>
+          </div>
+          <p class="muted" style="margin:6px 0 0">${esc(ex.vi)}</p>
+        </div>
+      `).join('')}
+      <div class="inline-quiz section"></div>
+    `;
+    el.querySelectorAll('.play-ex').forEach(btn => {
+      btn.onclick = () => speak(unit.examples[Number(btn.dataset.ex)].en, 0.85);
+    });
+    renderMcqList({
+      container: el.querySelector('.inline-quiz'),
+      questions: unit.quiz,
+      esc,
+      namePrefix: `b${lesson.num}-g-${unit.id}`,
+      submitLabel: 'Chấm điểm ngữ pháp & lưu',
+      onComplete: ({ score, total, answers }) => {
+        data.studyHistory.push({ skill: 'Ngữ pháp', title: `B${lesson.num} · ${unit.title}`, at: Date.now(), score, total, answers });
+        save();
+      }
+    });
+    container.append(el);
+  });
+
+  vocabList.forEach(topic => {
+    const el = document.createElement('section');
+    el.className = 'card section';
+    const knownSet = new Set(data.knownWords || []);
+    el.innerHTML = `
+      <span class="badge">TỪ VỰNG KÈM BÀI · ${esc(topic.stage)}</span>
+      <h3>${esc(topic.title)}</h3>
+      <div class="vocab-grid section">
+        ${topic.words.map((w, wi) => {
+          const known = knownSet.has(w.word);
+          return `
+            <div class="card">
+              <div class="row" style="justify-content:space-between">
+                <div><span class="vocab-word" lang="en">${esc(w.word)}</span> <span class="badge">${esc(w.pos)}</span><div class="vocab-ipa">${esc(w.ipa)}</div></div>
+                <button type="button" class="play-word" data-wi="${wi}">▶</button>
+              </div>
+              <p style="margin:10px 0 4px"><strong>${esc(w.meaning)}</strong></p>
+              <p class="muted" lang="en" style="margin:0 0 10px">${esc(w.ex)}</p>
+              <button type="button" class="${known ? 'primary' : ''} mark-known" data-word="${esc(w.word)}">${known ? '✓ Đã thuộc' : 'Đánh dấu thuộc'}</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    el.querySelectorAll('.play-word').forEach(btn => {
+      btn.onclick = () => {
+        const w = topic.words[Number(btn.dataset.wi)];
+        speak(`${w.word}. ${w.ex}`, 0.85);
+      };
+    });
+    el.querySelectorAll('.mark-known').forEach(btn => {
+      btn.onclick = () => {
+        const w = btn.dataset.word;
+        if (data.knownWords.includes(w)) data.knownWords = data.knownWords.filter(x => x !== w);
+        else data.knownWords.push(w);
+        save();
+        const nowKnown = data.knownWords.includes(w);
+        btn.classList.toggle('primary', nowKnown);
+        btn.textContent = nowKnown ? '✓ Đã thuộc' : 'Đánh dấu thuộc';
+      };
+    });
+    container.append(el);
+  });
+
+  listeningList.forEach(item => {
+    const el = document.createElement('section');
+    el.className = 'card section';
+    const isPassage = Boolean(item.questions[0]?.multiQuestions);
+    let rate = 0.75;
+    if (isPassage) {
+      const passage = item.questions[0];
+      el.innerHTML = `
+        <span class="badge">LUYỆN NGHE KÈM BÀI · ${esc(item.part)}</span>
+        <h3>${esc(item.title)}</h3>
+        <p class="notice">${esc(item.guide)}</p>
+        <div class="row">
+          <button type="button" class="primary play-passage">▶ Nghe đoạn audio</button>
+          <button type="button" class="stop-audio">Dừng</button>
+          <button type="button" class="rate-btn" data-rate="0.75">0.75×</button>
+          <button type="button" class="rate-btn" data-rate="1">1×</button>
+        </div>
+        <details class="section"><summary>Xem bản chép lời (Transcript)</summary><div class="passage-box" lang="en">${passage.audioSegments.map(s => esc(s.text)).join('\n')}</div></details>
+        <div class="inline-quiz section"></div>
+      `;
+      el.querySelector('.play-passage').onclick = () => speakSequence(passage.audioSegments, rate);
+      el.querySelector('.stop-audio').onclick = () => window.speechSynthesis?.cancel();
+      el.querySelectorAll('.rate-btn').forEach(b => (b.onclick = () => (rate = Number(b.dataset.rate))));
+      renderMcqList({
+        container: el.querySelector('.inline-quiz'),
+        questions: passage.multiQuestions,
+        esc,
+        namePrefix: `b${lesson.num}-l-${item.id}`,
+        submitLabel: 'Chấm bài nghe & lưu',
+        onComplete: ({ score, total, answers }) => {
+          data.studyHistory.push({ skill: 'Listening', title: `B${lesson.num} · ${item.title}`, at: Date.now(), score, total, answers });
+          save();
+        }
+      });
+    } else {
+      el.innerHTML = `
+        <span class="badge">LUYỆN NGHE KÈM BÀI · ${esc(item.part)}</span>
+        <h3>${esc(item.title)}</h3>
+        <p class="notice">${esc(item.guide)}</p>
+        <div class="row" style="margin-bottom:10px">
+          <button type="button" class="stop-audio">Dừng âm thanh</button>
+          <span class="muted">Tốc độ:</span>
+          <button type="button" class="rate-btn primary" data-rate="0.75">0.75× Chậm</button>
+          <button type="button" class="rate-btn" data-rate="1">1× Chuẩn</button>
+        </div>
+        <form class="l-form">
+          ${item.questions.map((q, qi) => `
+            <div class="mcq-group" data-qi="${qi}">
+              <div class="row" style="justify-content:space-between;margin-bottom:8px">
+                <strong>Câu ${qi + 1}</strong>
+                <button type="button" class="primary play-q" data-qi="${qi}">▶ Nghe câu ${qi + 1}</button>
+              </div>
+              ${q.scene && PART1_SVGS[q.scene] ? PART1_SVGS[q.scene] : ''}
+              ${q.sceneText ? `<p class="muted">${esc(q.sceneText)}</p>` : ''}
+              <div class="mcq-options">
+                ${q.options.map((opt, oi) => `<label class="mcq-option"><input type="radio" name="b${lesson.num}-lq-${qi}" value="${oi}" required><span lang="en">${esc(opt)}</span></label>`).join('')}
+              </div>
+              <div class="mcq-feedback" hidden></div>
+            </div>
+          `).join('')}
+          <button type="submit" class="primary section">Chấm bài nghe &amp; lưu</button>
+        </form>
+        <div class="l-summary section" role="status"></div>
+      `;
+      el.querySelector('.stop-audio').onclick = () => window.speechSynthesis?.cancel();
+      el.querySelectorAll('.rate-btn').forEach(b => {
+        b.onclick = () => {
+          rate = Number(b.dataset.rate);
+          el.querySelectorAll('.rate-btn').forEach(x => x.classList.toggle('primary', Number(x.dataset.rate) === rate));
+        };
+      });
+      el.querySelectorAll('.play-q').forEach(b => {
+        b.onclick = () => speakSequence(item.questions[Number(b.dataset.qi)].audioSegments, rate);
+      });
+      const form = el.querySelector('.l-form');
+      form.onsubmit = e => {
+        e.preventDefault();
+        const answers = item.questions.map((_, qi) => {
+          const checked = form.querySelector(`input[name="b${lesson.num}-lq-${qi}"]:checked`);
+          return checked ? Number(checked.value) : -1;
+        });
+        let score = 0;
+        item.questions.forEach((q, qi) => {
+          const ok = answers[qi] === q.answer;
+          if (ok) score++;
+          const fb = form.querySelector(`.mcq-group[data-qi="${qi}"] .mcq-feedback`);
+          fb.hidden = false;
+          fb.className = `mcq-feedback explain-box${ok ? '' : ' wrong'}`;
+          fb.innerHTML = `<p><span class="${ok ? 'correct-tag' : 'wrong-tag'}">${ok ? '✓ Chính xác' : `○ Chưa đúng (Đáp án: ${q.options[q.answer]})`}</span></p><p>${esc(q.explain)}</p><pre class="passage-box" lang="en" style="margin:8px 0 0;padding:10px">${esc(q.transcript)}</pre>`;
+        });
+        form.querySelector('button[type="submit"]').disabled = true;
+        data.studyHistory.push({ skill: 'Listening', title: `B${lesson.num} · ${item.title}`, at: Date.now(), score, total: item.questions.length, answers });
+        save();
+        el.querySelector('.l-summary').innerHTML = `<div class="explain-box"><strong>Kết quả: ${score}/${item.questions.length} câu đúng</strong> · Đã lưu vào Tiến bộ.</div>`;
+      };
+    }
+    container.append(el);
+  });
+
+  readingList.forEach(item => {
+    const el = document.createElement('section');
+    el.className = 'card section';
+    el.innerHTML = `
+      <span class="badge">LUYỆN ĐỌC KÈM BÀI · ${esc(item.part)}</span>
+      <h3>${esc(item.title)}</h3>
+      <p class="notice">${esc(item.guide)}</p>
+      ${item.passage ? `<div class="passage-box" lang="en">${esc(item.passage)}</div>` : ''}
+      <div class="inline-quiz section"></div>
+    `;
+    renderMcqList({
+      container: el.querySelector('.inline-quiz'),
+      questions: item.questions,
+      esc,
+      namePrefix: `b${lesson.num}-r-${item.id}`,
+      submitLabel: 'Chấm bài đọc & lưu',
+      onComplete: ({ score, total, answers }) => {
+        data.studyHistory.push({ skill: 'Reading', title: `B${lesson.num} · ${item.title}`, at: Date.now(), score, total, answers });
+        save();
+      }
+    });
+    container.append(el);
+  });
+
+  return sections;
+}
+
+export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
+  data.watchedVideos ??= [];
+  data.studyHistory ??= [];
+  data.knownWords ??= [];
+
+  const firstUnwatched = COURSE_VIDEOS.find(v => !data.watchedVideos.includes(v.num));
+  let selectedNum = data.lastVideoNum || (firstUnwatched ? firstUnwatched.num : COURSE_VIDEOS[0].num);
+  let activeGroup = 'all';
+  let playbackRate = 1;
+
+  const draw = () => {
+    const watchedSet = new Set(data.watchedVideos);
+    const pct = Math.round((watchedSet.size / COURSE_VIDEOS.length) * 100);
+    const current = COURSE_VIDEOS.find(v => v.num === selectedNum) || COURSE_VIDEOS[0];
+    const currentIdx = COURSE_VIDEOS.findIndex(v => v.num === current.num);
+    const isWatched = watchedSet.has(current.num);
+    const groupObj = VIDEO_GROUPS.find(g => g.id === current.group);
+    const filtered = activeGroup === 'all' ? COURSE_VIDEOS : COURSE_VIDEOS.filter(v => v.group === activeGroup);
+    const videoUrl = `/videos/${encodeURIComponent(current.file)}`;
+    const hasPractice = Boolean(LESSON_QUIZZES[current.num] || current.grammarIds?.length || current.vocabIds?.length || current.listeningIds?.length || current.readingIds?.length);
+
+    app.innerHTML = `
+      <div class="top">
+        <span>NSTH · TOEIC THẦN TỐC CHO NGƯỜI MẤT GỐC</span>
+        <span class="pill">✦ ${watchedSet.size}/${COURSE_VIDEOS.length} bài (${pct}%)</span>
+      </div>
+      <span class="eyebrow">HỌC THỐNG NHẤT THEO TỪNG VIDEO · XEM → TẢI PDF → LÀM BÀI NGAY</span>
+      <h1>Khóa học TOEIC ${esc(data.targetScore || '650')} (Bài 1 → 55)</h1>
+      <p>Toàn bộ video, tài liệu PDF, ngữ pháp, từ vựng và bài luyện nghe/đọc được gắn trực tiếp vào từng bài giảng để bạn học liền mạch từ mất gốc.</p>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <span class="eyebrow">TIẾN ĐỘ KHÓA HỌC</span>
+            <h3 style="margin:6px 0">${watchedSet.size} / ${COURSE_VIDEOS.length} bài hoàn thành · ${(data.knownWords || []).length} từ đã thuộc</h3>
+          </div>
+          <button type="button" id="toggle-watched" class="${isWatched ? 'primary' : ''}">${isWatched ? '✓ Đã học xong bài này' : 'Đánh dấu đã học xong'}</button>
+        </div>
+        <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+      </div>
+
+      <section class="card section video-player-card">
+        <div class="row" style="justify-content:space-between;align-items:flex-start">
+          <div>
+            <span class="badge">${esc(groupObj?.label || '')}</span>
+            <h2 style="margin:10px 0 4px">${esc(current.title)}</h2>
+            <p class="muted" style="margin:0">${current.sizeMB} MB${hasPractice ? ' · Có bài luyện ngay bên dưới' : ''}</p>
+          </div>
+          <div class="row">
+            <button type="button" id="prev-video" ${currentIdx <= 0 ? 'disabled' : ''}>← Bài trước</button>
+            <button type="button" id="next-video" ${currentIdx >= COURSE_VIDEOS.length - 1 ? 'disabled' : ''}>Bài tiếp →</button>
+          </div>
+        </div>
+
+        <video id="course-video" class="course-video" controls preload="metadata" src="${videoUrl}">
+          Trình duyệt của bạn không hỗ trợ phát video MP4.
+        </video>
+
+        <div class="row" style="justify-content:space-between;margin-top:12px">
+          <div class="row">
+            <span class="muted">Tốc độ:</span>
+            ${[0.75, 1, 1.25, 1.5, 2].map(r => `<button type="button" class="video-speed ${playbackRate === r ? 'primary' : ''}" data-rate="${r}">${r}×</button>`).join('')}
+          </div>
+          ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
+        </div>
+
+        ${current.pdfs?.length ? `
+          <div class="explain-box section">
+            <strong>Tài liệu PDF đi kèm bài này:</strong>
+            <div class="row" style="margin-top:8px">
+              ${current.pdfs.map(pdf => `<a class="pdf-link" href="/attachments/${encodeURIComponent(pdf)}" target="_blank" rel="noopener">▤ ${esc(PDF_LABELS[pdf] || pdf)}</a>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </section>
+
+      <div id="inline-practice"></div>
+
+      <h2 class="section">Danh sách 50 bài học (Bài 1 → 55)</h2>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab ${activeGroup === 'all' ? 'active' : ''}" data-group="all">Tất cả (${COURSE_VIDEOS.length})</button>
+        ${VIDEO_GROUPS.map(g => {
+          const count = COURSE_VIDEOS.filter(v => v.group === g.id).length;
+          return `<button type="button" class="tab ${activeGroup === g.id ? 'active' : ''}" data-group="${g.id}">${esc(g.label)} (${count})</button>`;
+        }).join('')}
+      </div>
+
+      <div class="video-list">
+        ${filtered.map(v => {
+          const active = v.num === current.num;
+          const done = watchedSet.has(v.num);
+          const tags = [];
+          if (LESSON_QUIZZES[v.num]) tags.push(`${LESSON_QUIZZES[v.num].questions.length} câu BT`);
+          if (v.pdfs?.length) tags.push(`${v.pdfs.length} PDF`);
+          if (v.grammarIds?.length) tags.push('Ngữ pháp');
+          if (v.vocabIds?.length) tags.push('Từ vựng');
+          if (v.listeningIds?.length) tags.push('Nghe');
+          if (v.readingIds?.length) tags.push('Đọc');
+          return `
+            <button type="button" class="video-item ${active ? 'active' : ''} ${done ? 'done' : ''}" data-num="${v.num}">
+              <span class="video-check">${done ? '✓' : active ? '▶' : String(v.num).padStart(2, '0')}</span>
+              <span class="video-meta">
+                <strong>${esc(v.title)}</strong>
+                <small>${v.sizeMB} MB${tags.length ? ` · ${tags.join(' + ')}` : ''}</small>
+              </span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    renderInlinePractice({
+      container: app.querySelector('#inline-practice'),
+      lesson: current,
+      data,
+      save,
+      esc,
+      speak,
+      speakSequence
+    });
+
+    const videoEl = app.querySelector('#course-video');
+    if (videoEl) {
+      videoEl.playbackRate = playbackRate;
+      videoEl.onloadedmetadata = () => {
+        videoEl.playbackRate = playbackRate;
+      };
+      videoEl.onerror = () => {
+        if (videoEl.parentElement?.querySelector('.video-offline-note')) return;
+        videoEl.insertAdjacentHTML('afterend', `<p class="notice video-offline-note">Video gốc (MP4) đang lưu cục bộ trên máy tính nên chưa phát trực tuyến trên bản web này. Bạn vẫn làm đầy đủ 50 bài tập, ngữ pháp, từ vựng, nghe/đọc và speaking ở ngay bên dưới (chạy <code>npm run dev</code> trên máy để xem video gốc).</p>`);
+      };
+    }
+
+    app.querySelectorAll('.video-speed').forEach(btn => {
+      btn.onclick = () => {
+        playbackRate = Number(btn.dataset.rate);
+        if (videoEl) videoEl.playbackRate = playbackRate;
+        app.querySelectorAll('.video-speed').forEach(b => b.classList.toggle('primary', Number(b.dataset.rate) === playbackRate));
+      };
+    });
+
+    const jumpBtn = app.querySelector('#jump-practice');
+    if (jumpBtn) {
+      jumpBtn.onclick = () => app.querySelector('#inline-practice')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    app.querySelector('#toggle-watched').onclick = () => {
+      if (watchedSet.has(current.num)) data.watchedVideos = data.watchedVideos.filter(n => n !== current.num);
+      else data.watchedVideos.push(current.num);
+      save();
+      draw();
+    };
+
+    const prevBtn = app.querySelector('#prev-video');
+    if (prevBtn && currentIdx > 0) {
+      prevBtn.onclick = () => {
+        selectedNum = COURSE_VIDEOS[currentIdx - 1].num;
+        data.lastVideoNum = selectedNum;
+        save();
+        draw();
+      };
+    }
+    const nextBtn = app.querySelector('#next-video');
+    if (nextBtn && currentIdx < COURSE_VIDEOS.length - 1) {
+      nextBtn.onclick = () => {
+        selectedNum = COURSE_VIDEOS[currentIdx + 1].num;
+        data.lastVideoNum = selectedNum;
+        save();
+        draw();
+      };
+    }
+
+    app.querySelectorAll('.tabs .tab').forEach(btn => {
+      btn.onclick = () => {
+        activeGroup = btn.dataset.group;
+        draw();
+      };
+    });
+
+    app.querySelectorAll('.video-item').forEach(btn => {
+      btn.onclick = () => {
+        selectedNum = Number(btn.dataset.num);
+        data.lastVideoNum = selectedNum;
+        save();
+        draw();
+        app.querySelector('.video-player-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    });
+  };
+
+  draw();
+}
+
+export function renderSkill({ page, app, data, save, esc, speak, speakSequence, start }) {
+  data.studyHistory ??= [];
+  data.knownWords ??= [];
+  data.watchedVideos ??= [];
+
+  if (page === 'speaking') {
+    app.insertAdjacentHTML('beforeend', `
+      <span class="eyebrow">BỔ TRỢ PHẢN XẠ CÔNG SỞ</span>
+      <h1>Speaking giao tiếp công sở</h1>
+      <p>Luyện nói câu ngắn theo khung mẫu để nhớ từ vựng TOEIC lâu hơn và tự tin giao tiếp nơi làm việc.</p>
+      <div class="hero">
+        <div>
+          <span class="eyebrow">BỔ TRỢ CHO NGƯỜI MẤT GỐC</span>
+          <h2>Nói câu ngắn chuẩn mẫu TOEIC</h2>
+          <p>Luyện nói 5–10 phút mỗi ngày giúp nhớ sâu từ vựng và cấu trúc ngữ pháp trong các bài video.</p>
+          <button class="primary" id="speaking-start">Bắt đầu nói với Alex ↗</button>
+        </div>
+        <div class="orb">〰</div>
+      </div>
+      <section class="card">
+        <h3>4 khung câu cho người mất gốc</h3>
+        <div class="vocab-grid">
+          ${TOEIC_SPEAKING_FRAMES.map(f => `<div class="explain-box"><strong>${esc(f.label)}</strong><p lang="en" style="margin:6px 0 0">${esc(f.frame)}</p></div>`).join('')}
+        </div>
+      </section>
+      <h2 class="section">Tình huống công sở gợi ý</h2>
+      <div class="grid">
+        ${[
+          [0, 'Giới thiệu bản thân', 'Tên, phòng ban và công việc chính bằng thì hiện tại đơn.'],
+          [7, 'Làm quen đồng nghiệp', 'Hỏi thăm vai trò và giao tiếp lịch sự nơi công sở.'],
+          [13, 'Báo cáo tiến độ', 'Dùng thì quá khứ đơn / hiện tại hoàn thành báo cáo việc đã xong.']
+        ].map(([id, title, desc]) => `<div class="card"><h3>${title}</h3><p>${desc}</p><button data-speaking="${id}">Luyện tình huống →</button></div>`).join('')}
+      </div>
+      <p class="notice section">Sửa câu dùng bộ quy tắc offline trên máy; app chưa chấm điểm phát âm TOEIC Speaking chính thức.</p>
+    `);
+    app.querySelector('#speaking-start').onclick = () => start(0);
+    app.querySelectorAll('[data-speaking]').forEach(b => (b.onclick = () => start(Number(b.dataset.speaking))));
+    return;
+  }
+
+  return renderCourse({ app, data, save, esc, speak, speakSequence });
 }

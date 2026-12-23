@@ -13,6 +13,11 @@ const rules = [
  [/\b(two|three|four|five|many|several) (day|week|month|year|book|friend)\b(?![-\s]+(?:old|long))/gi,'$1 $2s','Danh từ đếm được sau số lớn hơn một, many hoặc several cần ở dạng số nhiều.'],
  [/\b(yesterday|last weekend|last night) I go\b/gi,'$1 I went','Mốc thời gian này đã qua; quá khứ của go là went.'],
  [/\bI go (to work|to school|home) (yesterday|last weekend|last night)\b/gi,'I went $1 $2','Với mốc thời gian đã qua trong câu này, dùng went thay cho go.'],
+ [/\bdiscuss about\b/gi,'discuss','Discuss là ngoại động từ: dùng discuss something, không thêm about.'],
+ [/\b(depend|depends) (?:of|from)\b/gi,'$1 on','Động từ depend đi với giới từ on (depend on).'],
+ [/\bmore (better|faster|cheaper|easier)\b/gi,'$1','Từ này đã là so sánh hơn nên không dùng thêm more ở trước.'],
+ [/\b(information|equipment|advice|furniture)s\b/gi,'$1','Đây là danh từ không đếm được hay gặp trong TOEIC, không thêm -s.'],
+ [/\bexplain me\b/gi,'explain to me','Dùng explain to me (explain something to someone).'],
 ];
 export function checkSentence(original) {
  let corrected=original;const explanations=[];
