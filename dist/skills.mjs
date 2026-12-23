@@ -6,7 +6,7 @@ import {
   READING_LESSONS,
   TOEIC_SPEAKING_FRAMES
 } from './curriculum.mjs';
-import { VIDEO_GROUPS, COURSE_VIDEOS, PDF_LABELS } from './videos.mjs';
+import { VIDEO_GROUPS, COURSE_VIDEOS, PDF_LABELS, DRIVE_PDF_IDS } from './videos.mjs';
 import { LESSON_QUIZZES } from './lesson_quizzes.mjs';
 
 export function studySummary(data) {
@@ -318,8 +318,10 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
   let selectedNum = data.lastVideoNum || (firstUnwatched ? firstUnwatched.num : COURSE_VIDEOS[0].num);
   let activeGroup = 'all';
   let playbackRate = 1;
+  const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
   const localVideoFiles = new Map();
   let activeObjectUrl = null;
+  let sourceMode = isLocalHost ? 'local' : 'drive';
 
   const draw = () => {
     const watchedSet = new Set(data.watchedVideos);
@@ -334,7 +336,10 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
       activeObjectUrl = null;
     }
     const localFile = localVideoFiles.get(current.file);
+    const useDrive = !localFile && (sourceMode === 'drive' || !isLocalHost) && Boolean(current.driveId);
     const videoUrl = localFile ? (activeObjectUrl = URL.createObjectURL(localFile)) : `/videos/${encodeURIComponent(current.file)}`;
+    const drivePreviewUrl = current.driveId ? `https://drive.google.com/file/d/${current.driveId}/preview` : '';
+    const driveViewUrl = current.driveId ? `https://drive.google.com/file/d/${current.driveId}/view` : '';
     const hasPractice = Boolean(LESSON_QUIZZES[current.num] || current.grammarIds?.length || current.vocabIds?.length || current.listeningIds?.length || current.readingIds?.length);
 
     app.innerHTML = `
@@ -370,23 +375,44 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
           </div>
         </div>
 
-        <video id="course-video" class="course-video" controls preload="metadata" src="${videoUrl}">
-          Trình duyệt của bạn không hỗ trợ phát video MP4.
-        </video>
-
-        <div class="row" style="justify-content:space-between;margin-top:12px">
-          <div class="row">
-            <span class="muted">Tốc độ:</span>
-            ${[0.75, 1, 1.25, 1.5, 2].map(r => `<button type="button" class="video-speed ${playbackRate === r ? 'primary' : ''}" data-rate="${r}">${r}×</button>`).join('')}
+        ${useDrive ? `
+          <iframe class="course-video-frame" src="${drivePreviewUrl}" allow="autoplay; fullscreen" allowfullscreen loading="lazy" title="${esc(current.title)}"></iframe>
+          <div class="row" style="justify-content:space-between;margin-top:12px">
+            <div class="row">
+              <a class="pdf-link" href="${driveViewUrl}" target="_blank" rel="noopener">↗ Mở video trên Google Drive</a>
+              <label class="pdf-link" style="margin:0;cursor:pointer">
+                <span>📂 Chọn file trên máy</span>
+                <input type="file" id="pick-video-folder" webkitdirectory multiple accept="video/mp4" style="display:none">
+              </label>
+              ${isLocalHost ? `<button type="button" id="switch-local">Dùng file local</button>` : ''}
+            </div>
+            ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
           </div>
-          ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
-        </div>
+        ` : `
+          <video id="course-video" class="course-video" controls preload="metadata" src="${videoUrl}">
+            Trình duyệt của bạn không hỗ trợ phát video MP4.
+          </video>
+
+          <div class="row" style="justify-content:space-between;margin-top:12px">
+            <div class="row">
+              <span class="muted">Tốc độ:</span>
+              ${[0.75, 1, 1.25, 1.5, 2].map(r => `<button type="button" class="video-speed ${playbackRate === r ? 'primary' : ''}" data-rate="${r}">${r}×</button>`).join('')}
+              ${current.driveId ? `<button type="button" id="switch-drive">▶ Phát qua Google Drive</button>` : ''}
+            </div>
+            ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
+          </div>
+        `}
 
         ${current.pdfs?.length ? `
           <div class="explain-box section">
             <strong>Tài liệu PDF đi kèm bài này:</strong>
             <div class="row" style="margin-top:8px">
-              ${current.pdfs.map(pdf => `<a class="pdf-link" href="/attachments/${encodeURIComponent(pdf)}" target="_blank" rel="noopener">▤ ${esc(PDF_LABELS[pdf] || pdf)}</a>`).join('')}
+              ${current.pdfs.map(pdf => {
+                const pdfUrl = !isLocalHost && DRIVE_PDF_IDS[pdf]
+                  ? `https://drive.google.com/file/d/${DRIVE_PDF_IDS[pdf]}/view`
+                  : `/attachments/${encodeURIComponent(pdf)}`;
+                return `<a class="pdf-link" href="${pdfUrl}" target="_blank" rel="noopener">▤ ${esc(PDF_LABELS[pdf] || pdf)}</a>`;
+              }).join('')}
             </div>
           </div>
         ` : ''}
@@ -444,29 +470,53 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
         videoEl.playbackRate = playbackRate;
       };
       videoEl.onerror = () => {
+        if (current.driveId) {
+          sourceMode = 'drive';
+          draw();
+          return;
+        }
         if (videoEl.parentElement?.querySelector('.video-offline-note')) return;
         videoEl.style.display = 'none';
         videoEl.insertAdjacentHTML('afterend', `
           <div class="explain-box video-offline-note" style="margin-top:14px">
-            <strong>Video đang nằm trên máy tính của bạn (chưa có trên Vercel)</strong>
-            <p class="muted" style="margin:6px 0 10px">Do bộ 50 video nặng ~12 GB nên không thể upload lên GitHub/Vercel. Bạn có thể <strong>chọn thư mục <code>NSTH-TOEICThầnTốcDànhChoNgườiMấtGốc</code></strong> để phát trực tiếp ngay trên trang web này (không tốn dung lượng mạng, chỉ đọc cục bộ trên trình duyệt).</p>
-            <label class="primary" style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-weight:600;margin:0;color:#fff;background:#284e40">
+            <strong>Video đang nằm trên máy tính của bạn</strong>
+            <label class="primary" style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-weight:600;margin:8px 0 0;color:#fff;background:#284e40">
               <span>📂 Chọn thư mục video trên máy</span>
               <input type="file" id="pick-video-folder" webkitdirectory multiple accept="video/mp4" style="display:none">
             </label>
           </div>
         `);
-        const picker = videoEl.parentElement.querySelector('#pick-video-folder');
-        if (picker) {
-          picker.onchange = e => {
-            const files = Array.from(e.target.files || []);
-            localVideoFiles.clear();
-            for (const f of files) {
-              if (f.name.toLowerCase().endsWith('.mp4')) localVideoFiles.set(f.name, f);
-            }
-            if (localVideoFiles.size) draw();
-          };
+      };
+    }
+
+    const folderPicker = app.querySelector('#pick-video-folder');
+    if (folderPicker) {
+      folderPicker.onchange = e => {
+        const files = Array.from(e.target.files || []);
+        localVideoFiles.clear();
+        for (const f of files) {
+          if (f.name.toLowerCase().endsWith('.mp4')) localVideoFiles.set(f.name, f);
         }
+        if (localVideoFiles.size) {
+          sourceMode = 'local';
+          draw();
+        }
+      };
+    }
+
+    const switchDriveBtn = app.querySelector('#switch-drive');
+    if (switchDriveBtn) {
+      switchDriveBtn.onclick = () => {
+        sourceMode = 'drive';
+        draw();
+      };
+    }
+
+    const switchLocalBtn = app.querySelector('#switch-local');
+    if (switchLocalBtn) {
+      switchLocalBtn.onclick = () => {
+        sourceMode = 'local';
+        draw();
       };
     }
 

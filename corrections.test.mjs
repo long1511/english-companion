@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {checkSentence} from './dist/corrections.mjs';
 import {STAGES, GRAMMAR_UNITS, VOCAB_TOPICS, LISTENING_LESSONS, READING_LESSONS} from './dist/curriculum.mjs';
-import {COURSE_VIDEOS} from './dist/videos.mjs';
+import {COURSE_VIDEOS, DRIVE_PDF_IDS} from './dist/videos.mjs';
 import {LESSON_QUIZZES} from './dist/lesson_quizzes.mjs';
 
 test('common mistakes get corrections with explanations',()=>{
@@ -56,9 +56,11 @@ test('TOEIC 650 curriculum items have valid answer indices and Vietnamese explan
  }
 });
 
-test('every single video lesson (all 50) has its own valid quiz with explanations',()=>{
+test('every single video lesson (all 50) has its own valid quiz and Google Drive ID',()=>{
  assert.equal(COURSE_VIDEOS.length,50);
  for(const v of COURSE_VIDEOS){
+  assert.ok(v.driveId && v.driveId.length>15,`Missing Google Drive ID for lesson ${v.num}`);
+  for(const pdf of v.pdfs||[])assert.ok(DRIVE_PDF_IDS[pdf],`Missing Drive PDF ID for ${pdf}`);
   const quiz=LESSON_QUIZZES[v.num];
   assert.ok(quiz,`Missing quiz for lesson ${v.num}`);
   assert.ok(quiz.questions.length>=3,`Lesson ${v.num} needs at least 3 questions`);
