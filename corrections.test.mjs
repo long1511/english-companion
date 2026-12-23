@@ -4,6 +4,7 @@ import {checkSentence} from './dist/corrections.mjs';
 import {STAGES, GRAMMAR_UNITS, VOCAB_TOPICS, LISTENING_LESSONS, READING_LESSONS} from './dist/curriculum.mjs';
 import {COURSE_VIDEOS, DRIVE_PDF_IDS} from './dist/videos.mjs';
 import {LESSON_QUIZZES} from './dist/lesson_quizzes.mjs';
+import {MOCK_TESTS} from './dist/mock_tests.mjs';
 
 test('common mistakes get corrections with explanations',()=>{
  for(const [input,expected] of [
@@ -69,4 +70,18 @@ test('every single video lesson (all 50) has its own valid quiz and Google Drive
    assert.ok(q.explain.length>10,`Missing explanation in lesson ${v.num}`);
   }
  }
+});
+
+test('all 5 timed mock tests (98 questions) have valid answers and explanations',()=>{
+ assert.equal(MOCK_TESTS.length,5);
+ let totalQ=0;
+ for(const t of MOCK_TESTS){
+  assert.ok(t.minutes>0);
+  for(const q of t.questions){
+   totalQ++;
+   assert.ok(q.answer>=0 && q.answer<q.options.length,`Bad answer in ${t.id}: ${q.q}`);
+   assert.ok(q.explain.length>5,`Missing explain in ${t.id}: ${q.q}`);
+  }
+ }
+ assert.equal(totalQ,98);
 });

@@ -16,6 +16,7 @@ const STATIC_FILES = {
   '/curriculum.mjs': 'curriculum.mjs',
   '/videos.mjs': 'videos.mjs',
   '/lesson_quizzes.mjs': 'lesson_quizzes.mjs',
+  '/mock_tests.mjs': 'mock_tests.mjs',
   '/corrections.mjs': 'corrections.mjs',
   '/style.css': 'style.css'
 };

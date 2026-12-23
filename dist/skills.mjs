@@ -8,6 +8,15 @@ import {
 } from './curriculum.mjs';
 import { VIDEO_GROUPS, COURSE_VIDEOS, PDF_LABELS, DRIVE_PDF_IDS } from './videos.mjs';
 import { LESSON_QUIZZES } from './lesson_quizzes.mjs';
+import { MOCK_TESTS } from './mock_tests.mjs';
+
+let activeMockTimer = null;
+function clearMockTimer() {
+  if (activeMockTimer) {
+    clearInterval(activeMockTimer);
+    activeMockTimer = null;
+  }
+}
 
 export function studySummary(data) {
   const hist = data.studyHistory || [];
@@ -580,10 +589,180 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
   draw();
 }
 
+function renderMockTests({ app, data, save, esc }) {
+  clearMockTimer();
+  data.studyHistory ??= [];
+  let activeTestIdx = null;
+  let remainingSec = 0;
+  let paused = false;
+  let submitted = false;
+
+  const formatTime = sec => {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  };
+
+  const drawList = () => {
+    clearMockTimer();
+    activeTestIdx = null;
+    app.innerHTML = `
+      <span class="eyebrow">LUYỆN ĐỀ BẤM GIỜ · TỪ 5 FILE PDF GỐC</span>
+      <h1>Thi thử TOEIC (5 đề · 98 câu)</h1>
+      <p>Toàn bộ câu hỏi được trích trực tiếp từ các đề PDF đính kèm trong khóa học (<code>Grammar Review Test 1–3</code>, <code>B53 Email/Double Passage</code>, <code>B54 Quảng cáo</code>), có đồng hồ đếm ngược, chấm điểm tức thì và giải thích tiếng Việt.</p>
+      <div class="skill-grid section">
+        ${MOCK_TESTS.map((t, i) => {
+          const attempts = (data.studyHistory || []).filter(h => h.testId === t.id);
+          const best = attempts.length ? Math.max(...attempts.map(a => Math.round((a.score / a.total) * 100))) : null;
+          return `
+            <div class="card">
+              <span class="badge">${esc(t.level)}</span>
+              <h3>${esc(t.title)}</h3>
+              <p>${esc(t.desc)}</p>
+              <p class="muted">Thời gian: <strong>${t.minutes} phút</strong> · Nguồn: ${esc(t.source)}${best !== null ? ` · Cao nhất: <strong>${best}%</strong>` : ''}</p>
+              <button type="button" class="primary start-mock" data-idx="${i}">Bắt đầu bấm giờ →</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    app.querySelectorAll('.start-mock').forEach(btn => {
+      btn.onclick = () => startTest(Number(btn.dataset.idx));
+    });
+  };
+
+  const startTest = idx => {
+    clearMockTimer();
+    activeTestIdx = idx;
+    const test = MOCK_TESTS[idx];
+    remainingSec = test.minutes * 60;
+    paused = false;
+    submitted = false;
+
+    app.innerHTML = `
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div>
+          <span class="badge">${esc(test.level)}</span>
+          <h1 style="font-size:28px;margin:8px 0 4px">${esc(test.title)}</h1>
+        </div>
+        <div class="row">
+          <span class="pill" id="mock-timer" style="font-size:18px;font-weight:700;color:#284e40">⏱ ${formatTime(remainingSec)}</span>
+          <button type="button" id="mock-pause">Tạm dừng</button>
+          <button type="button" id="mock-back">← Danh sách đề</button>
+        </div>
+      </div>
+
+      <form id="mock-form" class="section">
+        ${test.questions.map((item, qi) => `
+          ${item.passage ? `<div class="passage-box" lang="en">${esc(item.passage)}</div>` : ''}
+          <div class="mcq-group" data-qi="${qi}">
+            <p class="mcq-title" lang="en">${esc(item.q)}</p>
+            <div class="mcq-options">
+              ${item.options.map((opt, oi) => `
+                <label class="mcq-option">
+                  <input type="radio" name="mq-${qi}" value="${oi}">
+                  <span lang="en"><strong>${String.fromCharCode(65 + oi)}.</strong> ${esc(opt)}</span>
+                </label>
+              `).join('')}
+            </div>
+            <div class="mcq-feedback" hidden></div>
+          </div>
+        `).join('')}
+        <button type="submit" id="mock-submit" class="primary section">Nộp bài &amp; xem giải thích</button>
+      </form>
+      <div id="mock-result" class="section" role="status"></div>
+    `;
+
+    const timerEl = app.querySelector('#mock-timer');
+    const pauseBtn = app.querySelector('#mock-pause');
+    const form = app.querySelector('#mock-form');
+
+    const grade = autoExpired => {
+      if (submitted) return;
+      submitted = true;
+      clearMockTimer();
+      let score = 0;
+      const answers = test.questions.map((item, qi) => {
+        const checked = form.querySelector(`input[name="mq-${qi}"]:checked`);
+        const val = checked ? Number(checked.value) : -1;
+        const ok = val === item.answer;
+        if (ok) score++;
+        const fb = form.querySelector(`.mcq-group[data-qi="${qi}"] .mcq-feedback`);
+        fb.hidden = false;
+        fb.className = `mcq-feedback explain-box${ok ? '' : ' wrong'}`;
+        const correctLetter = String.fromCharCode(65 + item.answer);
+        fb.innerHTML = `<p><span class="${ok ? 'correct-tag' : 'wrong-tag'}">${ok ? '✓ Chính xác' : val === -1 ? `○ Chưa chọn (Đáp án: ${correctLetter})` : `○ Chưa đúng (Đáp án: ${correctLetter})`}</span></p><p>${esc(item.explain)}</p>`;
+        return val;
+      });
+      form.querySelectorAll('input[type="radio"]').forEach(el => (el.disabled = true));
+      app.querySelector('#mock-submit').disabled = true;
+      pauseBtn.disabled = true;
+
+      const pct = Math.round((score / test.questions.length) * 100);
+      const spentSec = test.minutes * 60 - remainingSec;
+      data.studyHistory.push({
+        skill: 'Thi thử PDF',
+        testId: test.id,
+        title: test.title,
+        at: Date.now(),
+        score,
+        total: test.questions.length,
+        answers
+      });
+      save();
+
+      app.querySelector('#mock-result').innerHTML = `
+        <div class="card">
+          <h2>${autoExpired ? 'Hết giờ! ' : ''}Kết quả: ${score}/${test.questions.length} câu đúng (${pct}%)</h2>
+          <p class="muted">Thời gian làm bài: ${formatTime(spentSec)} / ${formatTime(test.minutes * 60)} · Đã lưu vào Tiến bộ.</p>
+          <div class="row">
+            <button type="button" id="mock-retry" class="primary">Làm lại đề này</button>
+            <button type="button" id="mock-list">Chọn đề khác</button>
+          </div>
+        </div>
+      `;
+      app.querySelector('#mock-retry').onclick = () => startTest(idx);
+      app.querySelector('#mock-list').onclick = drawList;
+      app.querySelector('#mock-result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+
+    form.onsubmit = e => {
+      e.preventDefault();
+      grade(false);
+    };
+
+    pauseBtn.onclick = () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'Tiếp tục' : 'Tạm dừng';
+    };
+
+    app.querySelector('#mock-back').onclick = drawList;
+
+    activeMockTimer = setInterval(() => {
+      if (!document.body.contains(timerEl)) {
+        clearMockTimer();
+        return;
+      }
+      if (paused || submitted) return;
+      remainingSec = Math.max(0, remainingSec - 1);
+      timerEl.textContent = `⏱ ${formatTime(remainingSec)}`;
+      if (remainingSec <= 60) timerEl.style.color = '#a83c2b';
+      if (remainingSec === 0) grade(true);
+    }, 1000);
+  };
+
+  drawList();
+}
+
 export function renderSkill({ page, app, data, save, esc, speak, speakSequence, start }) {
+  clearMockTimer();
   data.studyHistory ??= [];
   data.knownWords ??= [];
   data.watchedVideos ??= [];
+
+  if (page === 'mock') {
+    return renderMockTests({ app, data, save, esc });
+  }
 
   if (page === 'speaking') {
     app.insertAdjacentHTML('beforeend', `
