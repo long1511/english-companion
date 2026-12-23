@@ -318,6 +318,8 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
   let selectedNum = data.lastVideoNum || (firstUnwatched ? firstUnwatched.num : COURSE_VIDEOS[0].num);
   let activeGroup = 'all';
   let playbackRate = 1;
+  const localVideoFiles = new Map();
+  let activeObjectUrl = null;
 
   const draw = () => {
     const watchedSet = new Set(data.watchedVideos);
@@ -327,7 +329,12 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
     const isWatched = watchedSet.has(current.num);
     const groupObj = VIDEO_GROUPS.find(g => g.id === current.group);
     const filtered = activeGroup === 'all' ? COURSE_VIDEOS : COURSE_VIDEOS.filter(v => v.group === activeGroup);
-    const videoUrl = `/videos/${encodeURIComponent(current.file)}`;
+    if (activeObjectUrl) {
+      URL.revokeObjectURL(activeObjectUrl);
+      activeObjectUrl = null;
+    }
+    const localFile = localVideoFiles.get(current.file);
+    const videoUrl = localFile ? (activeObjectUrl = URL.createObjectURL(localFile)) : `/videos/${encodeURIComponent(current.file)}`;
     const hasPractice = Boolean(LESSON_QUIZZES[current.num] || current.grammarIds?.length || current.vocabIds?.length || current.listeningIds?.length || current.readingIds?.length);
 
     app.innerHTML = `
@@ -438,7 +445,28 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
       };
       videoEl.onerror = () => {
         if (videoEl.parentElement?.querySelector('.video-offline-note')) return;
-        videoEl.insertAdjacentHTML('afterend', `<p class="notice video-offline-note">Video gốc (MP4) đang lưu cục bộ trên máy tính nên chưa phát trực tuyến trên bản web này. Bạn vẫn làm đầy đủ 50 bài tập, ngữ pháp, từ vựng, nghe/đọc và speaking ở ngay bên dưới (chạy <code>npm run dev</code> trên máy để xem video gốc).</p>`);
+        videoEl.style.display = 'none';
+        videoEl.insertAdjacentHTML('afterend', `
+          <div class="explain-box video-offline-note" style="margin-top:14px">
+            <strong>Video đang nằm trên máy tính của bạn (chưa có trên Vercel)</strong>
+            <p class="muted" style="margin:6px 0 10px">Do bộ 50 video nặng ~12 GB nên không thể upload lên GitHub/Vercel. Bạn có thể <strong>chọn thư mục <code>NSTH-TOEICThầnTốcDànhChoNgườiMấtGốc</code></strong> để phát trực tiếp ngay trên trang web này (không tốn dung lượng mạng, chỉ đọc cục bộ trên trình duyệt).</p>
+            <label class="primary" style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-weight:600;margin:0;color:#fff;background:#284e40">
+              <span>📂 Chọn thư mục video trên máy</span>
+              <input type="file" id="pick-video-folder" webkitdirectory multiple accept="video/mp4" style="display:none">
+            </label>
+          </div>
+        `);
+        const picker = videoEl.parentElement.querySelector('#pick-video-folder');
+        if (picker) {
+          picker.onchange = e => {
+            const files = Array.from(e.target.files || []);
+            localVideoFiles.clear();
+            for (const f of files) {
+              if (f.name.toLowerCase().endsWith('.mp4')) localVideoFiles.set(f.name, f);
+            }
+            if (localVideoFiles.size) draw();
+          };
+        }
       };
     }
 
