@@ -330,7 +330,9 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
   const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
   const localVideoFiles = new Map();
   let activeObjectUrl = null;
-  let sourceMode = isLocalHost ? 'local' : 'drive';
+  // 'stream' = native <video> streaming the MP4 straight from Drive (fills the frame on mobile, supports speed);
+  // 'drive' = Google Drive preview iframe (fallback; its mobile viewer renders tiny); 'local' = /videos on localhost.
+  let sourceMode = isLocalHost ? 'local' : 'stream';
 
   const draw = () => {
     const watchedSet = new Set(data.watchedVideos);
@@ -345,8 +347,14 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
       activeObjectUrl = null;
     }
     const localFile = localVideoFiles.get(current.file);
-    const useDrive = !localFile && (sourceMode === 'drive' || !isLocalHost) && Boolean(current.driveId);
-    const videoUrl = localFile ? (activeObjectUrl = URL.createObjectURL(localFile)) : `/videos/${encodeURIComponent(current.file)}`;
+    const hasDrive = Boolean(current.driveId);
+    const useDrive = !localFile && hasDrive && sourceMode === 'drive';
+    const useStream = !localFile && hasDrive && !useDrive && (sourceMode === 'stream' || !isLocalHost);
+    const driveStreamUrl = hasDrive ? `https://drive.usercontent.google.com/download?id=${encodeURIComponent(current.driveId)}&export=download&confirm=t` : '';
+    const videoPoster = useStream ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(current.driveId)}&sz=w1280` : '';
+    const videoUrl = localFile
+      ? (activeObjectUrl = URL.createObjectURL(localFile))
+      : useStream ? driveStreamUrl : `/videos/${encodeURIComponent(current.file)}`;
     const drivePreviewUrl = current.driveId ? `https://drive.google.com/file/d/${current.driveId}/preview` : '';
     const driveViewUrl = current.driveId ? `https://drive.google.com/file/d/${current.driveId}/view` : '';
     const hasPractice = Boolean(LESSON_QUIZZES[current.num] || current.grammarIds?.length || current.vocabIds?.length || current.listeningIds?.length || current.readingIds?.length);
@@ -393,12 +401,13 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
                 <span>📂 Chọn file trên máy</span>
                 <input type="file" id="pick-video-folder" webkitdirectory multiple accept="video/mp4" style="display:none">
               </label>
+              <button type="button" id="switch-stream">▶ Trình phát vừa màn hình</button>
               ${isLocalHost ? `<button type="button" id="switch-local">Dùng file local</button>` : ''}
             </div>
             ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
           </div>
         ` : `
-          <video id="course-video" class="course-video" controls preload="metadata" src="${videoUrl}">
+          <video id="course-video" class="course-video" controls playsinline preload="metadata" src="${videoUrl}"${videoPoster ? ` poster="${videoPoster}"` : ''}>
             Trình duyệt của bạn không hỗ trợ phát video MP4.
           </video>
 
@@ -406,7 +415,8 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
             <div class="row">
               <span class="muted">Tốc độ:</span>
               ${[0.75, 1, 1.25, 1.5, 2].map(r => `<button type="button" class="video-speed ${playbackRate === r ? 'primary' : ''}" data-rate="${r}">${r}×</button>`).join('')}
-              ${current.driveId ? `<button type="button" id="switch-drive">▶ Phát qua Google Drive</button>` : ''}
+              ${current.driveId ? `<button type="button" id="switch-drive">Phát qua trình xem Google Drive</button>` : ''}
+              ${useStream ? `<a class="pdf-link" href="${driveViewUrl}" target="_blank" rel="noopener">↗ Mở trên Google Drive</a>` : ''}
             </div>
             ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
           </div>
@@ -517,6 +527,14 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
     if (switchDriveBtn) {
       switchDriveBtn.onclick = () => {
         sourceMode = 'drive';
+        draw();
+      };
+    }
+
+    const switchStreamBtn = app.querySelector('#switch-stream');
+    if (switchStreamBtn) {
+      switchStreamBtn.onclick = () => {
+        sourceMode = 'stream';
         draw();
       };
     }
