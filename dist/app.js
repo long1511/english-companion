@@ -99,8 +99,8 @@ function renderProgress() {
   const speakingItems = (data.history || []).slice().reverse();
 
   app.innerHTML += `
-    <h1>Tiến độ chinh phục TOEIC ${esc(data.targetScore || '650')}.</h1>
-    <p>Dữ liệu học tập được lưu cục bộ trên trình duyệt này. Ôn lại câu sai và phần giải thích để lên điểm bền vững.</p>
+    <h1>Bạn đã tiến bộ rất nhiều! 🏆</h1>
+    <p>Xem lại những bài đã làm. Câu nào sai thì đọc lời giải thích và thử lại nhé – sai là cách để học! 🌟</p>
     <div class="skill-grid">
       ${summary.map(s => `
         <div class="card">
@@ -141,7 +141,7 @@ function renderProgress() {
 
 function renderSettings() {
   app.innerHTML += `
-    <h1>Thiết lập lộ trình học.</h1>
+    <h1>Cài đặt ⚙️</h1>
     <form id="settings">
       <label>Tên của bạn
         <input name="name" value="${esc(data.name)}" maxlength="40" required>
@@ -190,7 +190,7 @@ function render() {
 
   if (page === 'home') renderHome();
   else if (page === 'topics') {
-    app.innerHTML += `<h1>Hội thoại công sở &amp; đời sống.</h1><p>20 tình huống bổ trợ phản xạ nói và dùng từ vựng TOEIC.</p><div class="grid">${topics.map((_, i) => topicCard(i)).join('')}</div>`;
+    app.innerHTML += `<h1>Trò chuyện cùng Alex 💬</h1><p>Chọn một chủ đề rồi trả lời bằng tiếng Anh. Không sợ sai – cứ thử nhé!</p><div class="grid">${topics.map((_, i) => topicCard(i)).join('')}</div>`;
   } else if (page === 'chat') {
     app.innerHTML += `<span class="eyebrow">SPEAKING BỔ TRỢ CÙNG ALEX</span><h1>${esc(topics[session.topic])}</h1><p>Mục tiêu cho người mất gốc: nói 1–2 câu đơn rõ chủ ngữ &amp; động từ, sau đó mở rộng với "because...".</p><div class="card"><div class="row"><span class="pill">Alex · English companion</span><button id="captions">${captions ? 'Ẩn' : 'Hiện'} phụ đề</button><button id="speed">${slow ? '0.75×' : '1×'} tốc độ</button><button id="replay">↻ Nghe lại</button></div><div class="chat" aria-live="polite">${session.messages.map(m => `<div class="bubble ${m.role}">${m.role === 'user' || captions ? esc(m.text) : '♫ Alex đang nói — bấm nghe lại để nghe.'}</div>`).join('')}</div><label for="draft">Lời của bạn — có thể sửa trước khi gửi</label><textarea id="draft" placeholder="Nói bằng micro hoặc nhập câu trả lời tiếng Anh…"></textarea><p id="status" role="status" class="muted">Micro tùy thuộc hỗ trợ của trình duyệt.</p><div class="row"><button id="mic" class="mic">◉ Giữ để nói</button><button id="send" class="primary">Gửi câu trả lời ↗</button><button id="hint">Tôi bị bí</button><button id="translate">Gợi ý tiếng Việt</button></div><div id="help"></div></div><div class="row section"><button id="finish">Kết thúc &amp; lưu buổi học</button><span class="muted">${session.messages.filter(m => m.role === 'user').length} lượt trả lời</span></div>`;
     bindChat();

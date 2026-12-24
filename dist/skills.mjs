@@ -357,17 +357,17 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
         <span>NSTH · TOEIC THẦN TỐC CHO NGƯỜI MẤT GỐC</span>
         <span class="pill">✦ ${watchedSet.size}/${COURSE_VIDEOS.length} bài (${pct}%)</span>
       </div>
-      <span class="eyebrow">HỌC THỐNG NHẤT THEO TỪNG VIDEO · XEM → TẢI PDF → LÀM BÀI NGAY</span>
-      <h1>Khóa học TOEIC ${esc(data.targetScore || '650')} (Bài 1 → 55)</h1>
-      <p>Toàn bộ video, tài liệu PDF, ngữ pháp, từ vựng và bài luyện nghe/đọc được gắn trực tiếp vào từng bài giảng để bạn học liền mạch từ mất gốc.</p>
+      <span class="eyebrow">🎬 XEM VIDEO → 📄 ĐỌC TÀI LIỆU → ✏️ LÀM BÀI</span>
+      <h1>Cùng học tiếng Anh nào! 🚀</h1>
+      <p>Chọn một bài, xem video rồi làm bài tập ngay bên dưới. Học xong bấm “Đánh dấu đã học xong” để nhận dấu ✓ nhé!</p>
 
       <div class="card">
         <div class="row" style="justify-content:space-between">
           <div>
-            <span class="eyebrow">TIẾN ĐỘ KHÓA HỌC</span>
+            <span class="eyebrow">⭐ HÀNH TRÌNH CỦA BẠN</span>
             <h3 style="margin:6px 0">${watchedSet.size} / ${COURSE_VIDEOS.length} bài hoàn thành · ${(data.knownWords || []).length} từ đã thuộc</h3>
           </div>
-          <button type="button" id="toggle-watched" class="${isWatched ? 'primary' : ''}">${isWatched ? '✓ Đã học xong bài này' : 'Đánh dấu đã học xong'}</button>
+          <button type="button" id="toggle-watched" class="${isWatched ? 'primary' : ''}">${isWatched ? '🎉 Đã học xong bài này' : '✅ Đánh dấu đã học xong'}</button>
         </div>
         <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
       </div>
@@ -564,8 +564,8 @@ function renderMockTests({ app, data, save, esc }) {
     clearMockTimer();
     activeTestIdx = null;
     app.innerHTML = `
-      <span class="eyebrow">LUYỆN ĐỀ BẤM GIỜ · TỪ 5 FILE PDF GỐC</span>
-      <h1>Thi thử TOEIC (5 đề · 98 câu)</h1>
+      <span class="eyebrow">⏱️ THỬ SỨC CÓ BẤM GIỜ</span>
+      <h1>Thi thử – bạn làm được! 💪</h1>
       <p>Toàn bộ câu hỏi được trích trực tiếp từ các đề PDF đính kèm trong khóa học (<code>Grammar Review Test 1–3</code>, <code>B53 Email/Double Passage</code>, <code>B54 Quảng cáo</code>), có đồng hồ đếm ngược, chấm điểm tức thì và giải thích tiếng Việt.</p>
       <div class="skill-grid section">
         ${MOCK_TESTS.map((t, i) => {
@@ -723,12 +723,12 @@ export function renderSkill({ page, app, data, save, esc, speak, speakSequence, 
 
   if (page === 'speaking') {
     app.insertAdjacentHTML('beforeend', `
-      <span class="eyebrow">BỔ TRỢ PHẢN XẠ CÔNG SỞ</span>
+      <span class="eyebrow">🎤 LUYỆN NÓI</span>
       <h1>Speaking giao tiếp công sở</h1>
       <p>Luyện nói câu ngắn theo khung mẫu để nhớ từ vựng TOEIC lâu hơn và tự tin giao tiếp nơi làm việc.</p>
       <div class="hero">
         <div>
-          <span class="eyebrow">BỔ TRỢ CHO NGƯỜI MẤT GỐC</span>
+          <span class="eyebrow">🌱 MỖI NGÀY MỘT CHÚT</span>
           <h2>Nói câu ngắn chuẩn mẫu TOEIC</h2>
           <p>Luyện nói 5–10 phút mỗi ngày giúp nhớ sâu từ vựng và cấu trúc ngữ pháp trong các bài video.</p>
           <button class="primary" id="speaking-start">Bắt đầu nói với Alex ↗</button>
