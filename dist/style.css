@@ -36,3 +36,8 @@
 .video-meta small{margin:0;color:#758178;font-size:12px}
 @media(max-width:750px){.video-list{grid-template-columns:1fr}}
 .course-video-frame{width:100%;aspect-ratio:16/9;max-height:560px;margin-top:16px;border:0;border-radius:14px;background:#101916;display:block}
+.course-video-frame{height:auto}
+@supports not (aspect-ratio:16/9){.course-video-frame{height:56.25vw;max-height:560px}}
+.video-player-card>.row:first-child>div:first-child{min-width:0;flex:1 1 260px}
+@media(max-width:600px){.video-player-card{margin-left:-22px;margin-right:-22px;padding:16px;border-radius:0;border-left:0;border-right:0}.video-player-card h2{font-size:19px;line-height:1.35}.video-player-card>.row:first-child>.row{width:100%}.video-player-card>.row:first-child>.row button{flex:1}.course-video,.course-video-frame{width:calc(100% + 32px);max-width:none;margin-left:-16px;margin-right:-16px;border-radius:0}@supports not (aspect-ratio:16/9){.course-video-frame{height:56.25vw}}.video-player-card .row>.row{width:100%}.video-player-card .pdf-link,#jump-practice,#switch-drive{flex:1 1 auto;justify-content:center}}
+@media(orientation:landscape) and (max-height:500px){.course-video,.course-video-frame{max-height:calc(100vh - 16px)}}
