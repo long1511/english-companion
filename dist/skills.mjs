@@ -328,35 +328,28 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
   let activeGroup = 'all';
   let playbackRate = 1;
   const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-  const localVideoFiles = new Map();
-  let activeObjectUrl = null;
-  // 'stream' = native <video> streaming the MP4 straight from Drive (fills the frame on mobile, supports speed);
-  // 'drive' = Google Drive preview iframe (fallback; its mobile viewer renders tiny); 'local' = /videos on localhost.
-  let sourceMode = isLocalHost ? 'local' : 'stream';
+  let videoRetry = 0;
+  let renderedVideoNum = null;
 
   const draw = () => {
     const watchedSet = new Set(data.watchedVideos);
     const pct = Math.round((watchedSet.size / COURSE_VIDEOS.length) * 100);
     const current = COURSE_VIDEOS.find(v => v.num === selectedNum) || COURSE_VIDEOS[0];
+    if (renderedVideoNum !== current.num) {
+      renderedVideoNum = current.num;
+      videoRetry = 0;
+    }
     const currentIdx = COURSE_VIDEOS.findIndex(v => v.num === current.num);
     const isWatched = watchedSet.has(current.num);
     const groupObj = VIDEO_GROUPS.find(g => g.id === current.group);
     const filtered = activeGroup === 'all' ? COURSE_VIDEOS : COURSE_VIDEOS.filter(v => v.group === activeGroup);
-    if (activeObjectUrl) {
-      URL.revokeObjectURL(activeObjectUrl);
-      activeObjectUrl = null;
-    }
-    const localFile = localVideoFiles.get(current.file);
-    const hasDrive = Boolean(current.driveId);
-    const useDrive = !localFile && hasDrive && sourceMode === 'drive';
-    const useStream = !localFile && hasDrive && !useDrive && (sourceMode === 'stream' || !isLocalHost);
-    const driveStreamUrl = hasDrive ? `https://drive.usercontent.google.com/download?id=${encodeURIComponent(current.driveId)}&export=download&confirm=t` : '';
+    // Localhost plays the MP4s from /videos; the deployed site streams them via the /api/video edge proxy
+    // (Google Drive blocks direct cross-site <video> playback and its embedded mobile viewer renders tiny).
+    const useStream = !isLocalHost && Boolean(current.driveId);
+    const videoUrl = useStream
+      ? `/api/video?id=${encodeURIComponent(current.driveId)}${videoRetry ? `&r=${videoRetry}` : ''}`
+      : `/videos/${encodeURIComponent(current.file)}`;
     const videoPoster = useStream ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(current.driveId)}&sz=w1280` : '';
-    const videoUrl = localFile
-      ? (activeObjectUrl = URL.createObjectURL(localFile))
-      : useStream ? driveStreamUrl : `/videos/${encodeURIComponent(current.file)}`;
-    const drivePreviewUrl = current.driveId ? `https://drive.google.com/file/d/${current.driveId}/preview` : '';
-    const driveViewUrl = current.driveId ? `https://drive.google.com/file/d/${current.driveId}/view` : '';
     const hasPractice = Boolean(LESSON_QUIZZES[current.num] || current.grammarIds?.length || current.vocabIds?.length || current.listeningIds?.length || current.readingIds?.length);
 
     app.innerHTML = `
@@ -392,22 +385,8 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
           </div>
         </div>
 
-        ${useDrive ? `
-          <iframe class="course-video-frame" src="${drivePreviewUrl}" allow="autoplay; fullscreen" allowfullscreen loading="lazy" title="${esc(current.title)}"></iframe>
-          <div class="row" style="justify-content:space-between;margin-top:12px">
-            <div class="row">
-              <a class="pdf-link" href="${driveViewUrl}" target="_blank" rel="noopener">↗ Mở video trên Google Drive</a>
-              <label class="pdf-link" style="margin:0;cursor:pointer">
-                <span>📂 Chọn file trên máy</span>
-                <input type="file" id="pick-video-folder" webkitdirectory multiple accept="video/mp4" style="display:none">
-              </label>
-              <button type="button" id="switch-stream">▶ Trình phát vừa màn hình</button>
-              ${isLocalHost ? `<button type="button" id="switch-local">Dùng file local</button>` : ''}
-            </div>
-            ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
-          </div>
-        ` : `
-          <video id="course-video" class="course-video" controls playsinline preload="metadata" src="${videoUrl}"${videoPoster ? ` poster="${videoPoster}"` : ''}>
+        ${`
+          <video id="course-video" class="course-video" controls playsinline preload="metadata" controlslist="nodownload noremoteplayback" disablepictureinpicture oncontextmenu="return false" src="${videoUrl}"${videoPoster ? ` poster="${videoPoster}"` : ''}>
             Trình duyệt của bạn không hỗ trợ phát video MP4.
           </video>
 
@@ -415,8 +394,6 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
             <div class="row">
               <span class="muted">Tốc độ:</span>
               ${[0.75, 1, 1.25, 1.5, 2].map(r => `<button type="button" class="video-speed ${playbackRate === r ? 'primary' : ''}" data-rate="${r}">${r}×</button>`).join('')}
-              ${current.driveId ? `<button type="button" id="switch-drive">Phát qua trình xem Google Drive</button>` : ''}
-              ${useStream ? `<a class="pdf-link" href="${driveViewUrl}" target="_blank" rel="noopener">↗ Mở trên Google Drive</a>` : ''}
             </div>
             ${hasPractice ? `<button type="button" id="jump-practice">↓ Xuống bài tập kèm theo</button>` : ''}
           </div>
@@ -489,61 +466,23 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
         videoEl.playbackRate = playbackRate;
       };
       videoEl.onerror = () => {
-        if (current.driveId) {
-          sourceMode = 'drive';
+        if (useStream && videoRetry < 1) {
+          videoRetry += 1;
           draw();
           return;
         }
         if (videoEl.parentElement?.querySelector('.video-offline-note')) return;
-        videoEl.style.display = 'none';
         videoEl.insertAdjacentHTML('afterend', `
-          <div class="explain-box video-offline-note" style="margin-top:14px">
-            <strong>Video đang nằm trên máy tính của bạn</strong>
-            <label class="primary" style="display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:10px;cursor:pointer;font-weight:600;margin:8px 0 0;color:#fff;background:#284e40">
-              <span>📂 Chọn thư mục video trên máy</span>
-              <input type="file" id="pick-video-folder" webkitdirectory multiple accept="video/mp4" style="display:none">
-            </label>
+          <div class="explain-box wrong video-offline-note" style="margin-top:14px">
+            <strong>Chưa tải được video bài này.</strong>
+            <span>Kiểm tra kết nối mạng rồi thử lại sau ít phút.</span>
+            <div style="margin-top:8px"><button type="button" id="retry-video">↻ Tải lại video</button></div>
           </div>
         `);
-      };
-    }
-
-    const folderPicker = app.querySelector('#pick-video-folder');
-    if (folderPicker) {
-      folderPicker.onchange = e => {
-        const files = Array.from(e.target.files || []);
-        localVideoFiles.clear();
-        for (const f of files) {
-          if (f.name.toLowerCase().endsWith('.mp4')) localVideoFiles.set(f.name, f);
-        }
-        if (localVideoFiles.size) {
-          sourceMode = 'local';
+        app.querySelector('#retry-video')?.addEventListener('click', () => {
+          videoRetry += 1;
           draw();
-        }
-      };
-    }
-
-    const switchDriveBtn = app.querySelector('#switch-drive');
-    if (switchDriveBtn) {
-      switchDriveBtn.onclick = () => {
-        sourceMode = 'drive';
-        draw();
-      };
-    }
-
-    const switchStreamBtn = app.querySelector('#switch-stream');
-    if (switchStreamBtn) {
-      switchStreamBtn.onclick = () => {
-        sourceMode = 'stream';
-        draw();
-      };
-    }
-
-    const switchLocalBtn = app.querySelector('#switch-local');
-    if (switchLocalBtn) {
-      switchLocalBtn.onclick = () => {
-        sourceMode = 'local';
-        draw();
+        });
       };
     }
 
