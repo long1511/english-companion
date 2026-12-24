@@ -37,7 +37,9 @@ export default async function handler(req) {
   const headers = new Headers({
     'content-type': 'video/mp4',
     'accept-ranges': 'bytes',
-    'cache-control': 'public, max-age=86400, s-maxage=86400'
+    // private: the shared CDN cache ignores the Range header and would serve the wrong byte range
+    'cache-control': 'private, max-age=3600',
+    vary: 'Range'
   });
   for (const h of PASS_HEADERS) {
     const v = upstream.headers.get(h);
