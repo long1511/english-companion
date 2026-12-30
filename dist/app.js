@@ -1,5 +1,6 @@
 import { checkSentence } from './corrections.mjs';
 import { renderCourse, renderSkill, studySummary } from './skills.mjs';
+import { renderCouple, coupleSync, trackXp } from './couple.mjs';
 
 const topics = [
   'Giới thiệu bản thân', 'Một ngày của bạn', 'Cuối tuần vừa rồi', 'Gọi món tại quán cà phê',
@@ -134,7 +135,7 @@ const data = {
   ...stored
 };
 
-const MAIN_PAGES = ['home', 'vocab', 'mock', 'speaking', 'topics', 'progress', 'settings'];
+const MAIN_PAGES = ['home', 'vocab', 'couple', 'mock', 'speaking', 'topics', 'progress', 'settings'];
 let page = MAIN_PAGES.includes(data.lastPage) ? data.lastPage : 'home';
 
 // Ask the browser not to evict our saved progress (best effort; ignored where unsupported).
@@ -159,8 +160,10 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 function save() {
   data.savedAt = Date.now();
+  trackXp(data); // daily XP for the couple streak
   persistLocal();
   scheduleCloudPush();
+  if (data.couple?.memberId) coupleSync(data, save).catch(() => {});
 }
 
 // ---------- Cloud sync by learning code (mã học) ----------
@@ -487,6 +490,8 @@ function render() {
     renderProgress();
   } else if (page === 'settings') {
     renderSettings();
+  } else if (page === 'couple') {
+    renderCouple({ app, data, save, esc });
   } else {
     renderSkill({ page, app, data, save, esc, speak, speakSequence, start });
   }
@@ -672,6 +677,15 @@ if (notice) document.querySelector('nav')?.insertAdjacentHTML('afterend', `<div 
 if (stored) persistLocal();
 
 render();
+
+// Couple streak: fetch the partner's progress and any hearts/nudges, then keep it fresh
+// while the "Học cùng nhau" page is open.
+if (data.couple?.memberId) coupleSync(data, save, { force: true }).catch(() => {});
+setInterval(() => {
+  if (page === 'couple' && data.couple?.memberId && document.visibilityState === 'visible') {
+    coupleSync(data, save, { force: true }).catch(() => {});
+  }
+}, 30000);
 
 if (data.syncCode) {
   cloudPull().catch(() => {});

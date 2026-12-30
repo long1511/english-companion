@@ -5,8 +5,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import progressHandler from './api/progress.js';
 import syncHandler from './api/sync.js';
+import pairHandler from './api/pair.js';
 
-const API_ROUTES = { '/api/progress': progressHandler, '/api/sync': syncHandler };
+const API_ROUTES = { '/api/progress': progressHandler, '/api/sync': syncHandler, '/api/pair': pairHandler };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
@@ -25,6 +26,7 @@ const STATIC_FILES = {
   '/vocab.mjs': 'vocab.mjs',
   '/vocab_bank.mjs': 'vocab_bank.mjs',
   '/ets_tests.mjs': 'ets_tests.mjs',
+  '/couple.mjs': 'couple.mjs',
   '/style.css': 'style.css'
 };
 
