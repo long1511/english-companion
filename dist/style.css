@@ -127,3 +127,6 @@ textarea:focus,input:focus,select:focus{outline:0;border-color:var(--k-primary)}
   .mcq-option{font-size:15px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.storage-notice .hint{margin:14px 0 0;font-size:13px;line-height:1.5}
+.sync-code{font-size:28px;font-weight:800;letter-spacing:3px;color:var(--k-primary-dk);font-family:ui-monospace,Menlo,Consolas,monospace;margin:10px 0}
+.code-notice .sync-code{font-size:20px;letter-spacing:2px}

@@ -18,6 +18,62 @@ function clearMockTimer() {
   }
 }
 
+// ---- Saved quiz state: remembers picked answers and graded results between visits ----
+let quizStore = null; // { data, save } set by renderCourse / renderSkill
+let restoringQuiz = false; // true while re-grading a saved quiz, so history is not pushed twice
+
+function bindQuizStore(data, save) {
+  data.quizState ??= {};
+  quizStore = { data, save };
+}
+
+function persistQuizForm(form, key, summaryEl) {
+  if (!quizStore || !form) return;
+  const { data, save } = quizStore;
+  const state = () => (data.quizState[key] ??= { answers: {}, submitted: false });
+
+  form.addEventListener('change', e => {
+    if (e.target.type !== 'radio') return;
+    state().answers[e.target.name] = e.target.value;
+    save();
+  });
+
+  form.addEventListener('submit', () => {
+    state().submitted = true;
+    save();
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn && !form.querySelector('.quiz-retry')) {
+      submitBtn.insertAdjacentHTML('afterend', '<button type="button" class="quiz-retry section" style="margin-left:10px">↻ Làm lại</button>');
+      form.querySelector('.quiz-retry').onclick = () => {
+        delete data.quizState[key];
+        save();
+        form.reset();
+        form.querySelectorAll('.mcq-feedback').forEach(fb => { fb.hidden = true; fb.innerHTML = ''; });
+        form.querySelectorAll('input[type="radio"]').forEach(r => { r.disabled = false; });
+        submitBtn.disabled = false;
+        if (summaryEl) summaryEl.innerHTML = '';
+        form.querySelector('.quiz-retry')?.remove();
+        form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+    }
+  });
+
+  const saved = data.quizState[key];
+  if (!saved) return;
+  for (const [name, value] of Object.entries(saved.answers || {})) {
+    const input = form.querySelector(`input[type="radio"][name="${CSS.escape(name)}"][value="${CSS.escape(String(value))}"]`);
+    if (input) input.checked = true;
+  }
+  if (saved.submitted) {
+    restoringQuiz = true;
+    try {
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+    } finally {
+      restoringQuiz = false;
+    }
+  }
+}
+
 export function studySummary(data) {
   const hist = data.studyHistory || [];
   return [
@@ -66,8 +122,9 @@ function renderMcqList({ container, questions, esc, namePrefix, submitLabel, onC
     form.querySelector('button[type="submit"]').disabled = true;
     const summary = container.querySelector('.mcq-summary');
     summary.innerHTML = `<div class="explain-box"><strong>Kết quả: ${score}/${questions.length} câu đúng</strong> · Đã lưu vào Tiến bộ.</div>`;
-    onComplete?.({ score, total: questions.length, answers });
+    if (!restoringQuiz) onComplete?.({ score, total: questions.length, answers });
   };
+  persistQuizForm(form, namePrefix, container.querySelector('.mcq-summary'));
 }
 
 function renderInlinePractice({ container, lesson, data, save, esc, speak, speakSequence }) {
@@ -283,10 +340,13 @@ function renderInlinePractice({ container, lesson, data, save, esc, speak, speak
           fb.innerHTML = `<p><span class="${ok ? 'correct-tag' : 'wrong-tag'}">${ok ? '✓ Chính xác' : `○ Chưa đúng (Đáp án: ${q.options[q.answer]})`}</span></p><p>${esc(q.explain)}</p><pre class="passage-box" lang="en" style="margin:8px 0 0;padding:10px">${esc(q.transcript)}</pre>`;
         });
         form.querySelector('button[type="submit"]').disabled = true;
-        data.studyHistory.push({ skill: 'Listening', title: `B${lesson.num} · ${item.title}`, at: Date.now(), score, total: item.questions.length, answers });
-        save();
+        if (!restoringQuiz) {
+          data.studyHistory.push({ skill: 'Listening', title: `B${lesson.num} · ${item.title}`, at: Date.now(), score, total: item.questions.length, answers });
+          save();
+        }
         el.querySelector('.l-summary').innerHTML = `<div class="explain-box"><strong>Kết quả: ${score}/${item.questions.length} câu đúng</strong> · Đã lưu vào Tiến bộ.</div>`;
       };
+      persistQuizForm(form, `b${lesson.num}-lq-${item.id}`, el.querySelector('.l-summary'));
     }
     container.append(el);
   });
@@ -319,6 +379,7 @@ function renderInlinePractice({ container, lesson, data, save, esc, speak, speak
 }
 
 export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
+  bindQuizStore(data, save);
   data.watchedVideos ??= [];
   data.studyHistory ??= [];
   data.knownWords ??= [];
@@ -462,8 +523,34 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
     const videoEl = app.querySelector('#course-video');
     if (videoEl) {
       videoEl.playbackRate = playbackRate;
+      data.videoPos ??= {};
       videoEl.onloadedmetadata = () => {
         videoEl.playbackRate = playbackRate;
+        const pos = Number(data.videoPos[current.num]) || 0;
+        if (pos > 5 && pos < videoEl.duration - 10) videoEl.currentTime = pos;
+      };
+      let lastSavedPos = 0;
+      videoEl.ontimeupdate = () => {
+        const t = videoEl.currentTime;
+        if (Math.abs(t - lastSavedPos) >= 5) {
+          lastSavedPos = t;
+          data.videoPos[current.num] = Math.floor(t);
+          save();
+        }
+        // Kids rarely press the "done" button: mark the lesson finished once 95% has been watched.
+        if (videoEl.duration && t / videoEl.duration >= 0.95 && !data.watchedVideos.includes(current.num)) {
+          data.watchedVideos.push(current.num);
+          save();
+          const toggle = app.querySelector('#toggle-watched');
+          if (toggle) {
+            toggle.textContent = '🎉 Đã học xong bài này';
+            toggle.classList.add('primary');
+          }
+        }
+      };
+      videoEl.onended = () => {
+        delete data.videoPos[current.num];
+        save();
       };
       videoEl.onerror = () => {
         if (useStream && videoRetry < 1) {
@@ -500,7 +587,7 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
     }
 
     app.querySelector('#toggle-watched').onclick = () => {
-      if (watchedSet.has(current.num)) data.watchedVideos = data.watchedVideos.filter(n => n !== current.num);
+      if (data.watchedVideos.includes(current.num)) data.watchedVideos = data.watchedVideos.filter(n => n !== current.num);
       else data.watchedVideos.push(current.num);
       save();
       draw();
@@ -571,13 +658,14 @@ function renderMockTests({ app, data, save, esc }) {
         ${MOCK_TESTS.map((t, i) => {
           const attempts = (data.studyHistory || []).filter(h => h.testId === t.id);
           const best = attempts.length ? Math.max(...attempts.map(a => Math.round((a.score / a.total) * 100))) : null;
+          const inProgress = data.mockProgress?.testId === t.id ? data.mockProgress : null;
           return `
             <div class="card">
               <span class="badge">${esc(t.level)}</span>
               <h3>${esc(t.title)}</h3>
               <p>${esc(t.desc)}</p>
               <p class="muted">Thời gian: <strong>${t.minutes} phút</strong> · Nguồn: ${esc(t.source)}${best !== null ? ` · Cao nhất: <strong>${best}%</strong>` : ''}</p>
-              <button type="button" class="primary start-mock" data-idx="${i}">Bắt đầu bấm giờ →</button>
+              <button type="button" class="primary start-mock" data-idx="${i}">${inProgress ? `▶ Làm tiếp (còn ${formatTime(inProgress.remainingSec)})` : 'Bắt đầu bấm giờ →'}</button>
             </div>
           `;
         }).join('')}
@@ -588,11 +676,16 @@ function renderMockTests({ app, data, save, esc }) {
     });
   };
 
-  const startTest = idx => {
+  const startTest = (idx, fresh = false) => {
     clearMockTimer();
     activeTestIdx = idx;
     const test = MOCK_TESTS[idx];
-    remainingSec = test.minutes * 60;
+    if (fresh || data.mockProgress?.testId !== test.id) {
+      data.mockProgress = { testId: test.id, answers: {}, remainingSec: test.minutes * 60 };
+      save();
+    }
+    const progress = data.mockProgress;
+    remainingSec = Math.max(1, Number(progress.remainingSec) || test.minutes * 60);
     paused = false;
     submitted = false;
 
@@ -634,6 +727,17 @@ function renderMockTests({ app, data, save, esc }) {
     const pauseBtn = app.querySelector('#mock-pause');
     const form = app.querySelector('#mock-form');
 
+    for (const [name, value] of Object.entries(progress.answers || {})) {
+      const input = form.querySelector(`input[name="${CSS.escape(name)}"][value="${CSS.escape(String(value))}"]`);
+      if (input) input.checked = true;
+    }
+    form.addEventListener('change', e => {
+      if (e.target.type !== 'radio' || submitted) return;
+      progress.answers[e.target.name] = e.target.value;
+      progress.remainingSec = remainingSec;
+      save();
+    });
+
     const grade = autoExpired => {
       if (submitted) return;
       submitted = true;
@@ -666,6 +770,7 @@ function renderMockTests({ app, data, save, esc }) {
         total: test.questions.length,
         answers
       });
+      delete data.mockProgress;
       save();
 
       app.querySelector('#mock-result').innerHTML = `
@@ -678,7 +783,7 @@ function renderMockTests({ app, data, save, esc }) {
           </div>
         </div>
       `;
-      app.querySelector('#mock-retry').onclick = () => startTest(idx);
+      app.querySelector('#mock-retry').onclick = () => startTest(idx, true);
       app.querySelector('#mock-list').onclick = drawList;
       app.querySelector('#mock-result').scrollIntoView({ behavior: 'smooth', block: 'center' });
     };
@@ -703,6 +808,10 @@ function renderMockTests({ app, data, save, esc }) {
       if (paused || submitted) return;
       remainingSec = Math.max(0, remainingSec - 1);
       timerEl.textContent = `⏱ ${formatTime(remainingSec)}`;
+      if (remainingSec % 5 === 0 && data.mockProgress === progress) {
+        progress.remainingSec = remainingSec;
+        save();
+      }
       if (remainingSec <= 60) timerEl.style.color = '#a83c2b';
       if (remainingSec === 0) grade(true);
     }, 1000);
@@ -713,6 +822,7 @@ function renderMockTests({ app, data, save, esc }) {
 
 export function renderSkill({ page, app, data, save, esc, speak, speakSequence, start }) {
   clearMockTimer();
+  bindQuizStore(data, save);
   data.studyHistory ??= [];
   data.knownWords ??= [];
   data.watchedVideos ??= [];

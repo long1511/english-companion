@@ -3,6 +3,10 @@ import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import progressHandler from './api/progress.js';
+import syncHandler from './api/sync.js';
+
+const API_ROUTES = { '/api/progress': progressHandler, '/api/sync': syncHandler };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, 'dist');
@@ -91,6 +95,22 @@ async function serveMedia(req, res, filePath, contentType) {
 
 http.createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
+
+  if (API_ROUTES[pathname]) {
+    const parts = [];
+    for await (const part of req) parts.push(part);
+    const body = Buffer.concat(parts);
+    const response = await API_ROUTES[pathname](new Request(`http://${req.headers.host}${req.url}`, {
+      method: req.method,
+      headers: req.headers,
+      body: req.method === 'POST' ? body : undefined
+    }));
+    const headers = Object.fromEntries([...response.headers].filter(([k]) => k !== 'set-cookie'));
+    const cookies = response.headers.getSetCookie();
+    if (cookies.length) headers['set-cookie'] = cookies;
+    res.writeHead(response.status, headers);
+    return res.end(Buffer.from(await response.arrayBuffer()));
+  }
 
   if (pathname.startsWith('/videos/')) {
     const filePath = safeJoin(COURSE_DIR, pathname.slice('/videos/'.length), '.mp4');

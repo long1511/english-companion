@@ -32,10 +32,94 @@ const questions = [
   'Why should we choose your approach?'
 ];
 
+// Long-term backup in cookies. One cookie holds ~4KB, so the JSON is split into chunks.
+// Total size is capped so request headers stay small; long histories keep only their latest entries.
+const COOKIE_KEY = 'ec';
+const COOKIE_CHUNK = 3800;
+const COOKIE_MAX_CHUNKS = 6;
+const COOKIE_MAX_AGE = 400 * 24 * 60 * 60; // 400 days: the longest browsers allow; renewed on every save
+
+function readCookies() {
+  const out = {};
+  for (const part of document.cookie.split('; ')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i)] = part.slice(i + 1);
+  }
+  return out;
+}
+
+function writeCookie(name, value, maxAge) {
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `${name}=${value}; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure}`;
+}
+
+function loadFromCookie() {
+  try {
+    const jar = readCookies();
+    const count = Number(jar[`${COOKIE_KEY}_n`]);
+    if (!count) return null;
+    let raw = '';
+    for (let i = 0; i < count; i++) {
+      if (jar[`${COOKIE_KEY}_${i}`] === undefined) return null;
+      raw += jar[`${COOKIE_KEY}_${i}`];
+    }
+    return JSON.parse(decodeURIComponent(raw));
+  } catch {
+    return null;
+  }
+}
+
+function saveToCookie(obj) {
+  const copy = { ...obj };
+  const listKeys = ['history', 'studyHistory', 'knownWords', 'watchedVideos'];
+  let encoded = encodeURIComponent(JSON.stringify(copy));
+  // Too big: drop the oldest entries of the longest list until it fits.
+  while (encoded.length > COOKIE_CHUNK * COOKIE_MAX_CHUNKS) {
+    const key = listKeys
+      .filter(k => Array.isArray(copy[k]) && copy[k].length)
+      .sort((a, b) => copy[b].length - copy[a].length)[0];
+    if (!key) return false;
+    copy[key] = copy[key].slice(Math.ceil(copy[key].length / 4));
+    encoded = encodeURIComponent(JSON.stringify(copy));
+  }
+  const chunks = encoded.match(new RegExp(`.{1,${COOKIE_CHUNK}}`, 'g')) || [''];
+  const oldCount = Number(readCookies()[`${COOKIE_KEY}_n`]) || 0;
+  chunks.forEach((c, i) => writeCookie(`${COOKIE_KEY}_${i}`, c, COOKIE_MAX_AGE));
+  for (let i = chunks.length; i < oldCount; i++) writeCookie(`${COOKIE_KEY}_${i}`, '', 0);
+  writeCookie(`${COOKIE_KEY}_n`, chunks.length, COOKIE_MAX_AGE);
+  syncCookieFromServer(chunks);
+  return readCookies()[`${COOKIE_KEY}_n`] === String(chunks.length);
+}
+
+// Safari keeps cookies written by JavaScript for only 7 days. Sending the chunks to
+// /api/progress makes the server set the same cookies, which keep the full 400 days.
+// Debounced so quick successive saves send a single request.
+let cookieSyncTimer = null;
+let lastSyncedChunks = '';
+function syncCookieFromServer(chunks) {
+  const payload = JSON.stringify({ chunks });
+  if (payload === lastSyncedChunks) return;
+  clearTimeout(cookieSyncTimer);
+  cookieSyncTimer = setTimeout(() => {
+    fetch('/api/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      credentials: 'same-origin',
+      keepalive: payload.length < 60000
+    }).then(r => { if (r.ok) lastSyncedChunks = payload; }).catch(() => {});
+  }, 1500);
+}
+
 let stored;
 try {
   stored = JSON.parse(localStorage.getItem('companion-local'));
 } catch {}
+const cookieStored = loadFromCookie();
+// Use whichever copy was saved most recently (localStorage may have been wiped, or be older).
+if (cookieStored && (!stored || (cookieStored.savedAt || 0) > (stored.savedAt || 0))) {
+  stored = cookieStored;
+}
 
 const data = {
   name: 'Bạn',
@@ -50,7 +134,21 @@ const data = {
   ...stored
 };
 
-let page = 'home';
+const MAIN_PAGES = ['home', 'mock', 'speaking', 'topics', 'progress', 'settings'];
+let page = MAIN_PAGES.includes(data.lastPage) ? data.lastPage : 'home';
+
+// Ask the browser not to evict our saved progress (best effort; ignored where unsupported).
+try { navigator.storage?.persist?.(); } catch {}
+
+// In-app browsers (Zalo, Facebook, Messenger, Instagram, TikTok) often wipe saved data between visits.
+const IN_APP_BROWSER = /Zalo|FBAN|FBAV|FB_IAB|Messenger|Instagram|TikTok|musical_ly|Line\//i.test(navigator.userAgent);
+let storageWorks = true;
+try {
+  localStorage.setItem('companion-probe', '1');
+  localStorage.removeItem('companion-probe');
+} catch {
+  storageWorks = navigator.cookieEnabled;
+}
 let session = null;
 let recognition = null;
 let slow = false;
@@ -60,11 +158,130 @@ const app = document.querySelector('#app');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function save() {
+  data.savedAt = Date.now();
+  persistLocal();
+  scheduleCloudPush();
+}
+
+// ---------- Cloud sync by learning code (mã học) ----------
+// Progress is also kept on the server under a short code, so it survives cleared browsers
+// and can be opened on another device by typing the code in Settings.
+const startupSavedAt = data.savedAt || 0;
+let cloudReady = !data.syncCode; // with a code, pull the server copy before pushing anything
+let cloudTimer = null;
+let cloudBusy = false;
+let cloudOff = false; // server not set up yet (503): stay silent and keep working offline
+
+const formatCode = c => (c ? `${c.slice(0, 4)}-${c.slice(4)}` : '');
+
+async function cloud(body) {
+  const res = await fetch('/api/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    credentials: 'same-origin'
+  });
+  if (res.status === 503) cloudOff = true;
+  const json = await res.json().catch(() => ({}));
+  return { status: res.status, ...json };
+}
+
+// Replace local progress with a server copy (keeps the same object, renderers hold a reference).
+function adoptCloud(serverData, code) {
+  for (const k of Object.keys(data)) delete data[k];
+  Object.assign(data, serverData, { syncCode: code });
+  persistLocal();
+}
+
+async function cloudPull() {
+  const r = await cloud({ action: 'load', code: data.syncCode });
+  if (r.status === 200 && r.data) {
+    cloudReady = true;
+    if ((r.data.savedAt || 0) > startupSavedAt) {
+      adoptCloud(r.data, data.syncCode);
+      page = MAIN_PAGES.includes(data.lastPage) ? data.lastPage : page;
+      render();
+    } else if ((data.savedAt || 0) > (r.data.savedAt || 0)) {
+      scheduleCloudPush();
+    }
+  } else if (r.status === 404) {
+    // Code no longer on the server: make a fresh one from this device's progress.
+    delete data.syncCode;
+    cloudReady = true;
+    scheduleCloudPush();
+  }
+}
+
+function scheduleCloudPush() {
+  if (cloudOff) return;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(cloudPush, 2500);
+}
+
+async function cloudPush() {
+  if (cloudOff) return;
+  if (cloudBusy) return scheduleCloudPush();
+  cloudBusy = true;
+  try {
+    if (!cloudReady) return await cloudPull();
+    if (!data.syncCode) {
+      const r = await cloud({ action: 'create', data });
+      if (r.status === 200 && r.code) {
+        data.syncCode = r.code;
+        data.codeNoticeShown = false;
+        persistLocal();
+        showCodeNotice();
+      }
+      return;
+    }
+    const r = await cloud({ action: 'save', code: data.syncCode, data });
+    if (r.status === 409 && r.data) {
+      adoptCloud(r.data, data.syncCode);
+      render();
+    } else if (r.status === 404) {
+      delete data.syncCode;
+      scheduleCloudPush();
+    }
+  } catch {
+    // offline: the next save tries again
+  } finally {
+    cloudBusy = false;
+  }
+}
+
+function showCodeNotice() {
+  if (!data.syncCode || data.codeNoticeShown || document.querySelector('.code-notice')) return;
+  document.querySelector('nav')?.insertAdjacentHTML('afterend', `
+    <div class="code-notice storage-notice"><div class="hint" role="note">
+      🎒 <strong>Mã học của bạn: <span class="sync-code">${esc(formatCode(data.syncCode))}</span></strong><br>
+      Nhờ bố mẹ ghi lại mã này nhé! Đổi máy hay lỡ xoá trình duyệt thì vào <strong>Cài đặt</strong> nhập mã là học tiếp được.
+      <div class="row" style="margin-top:10px"><button type="button" id="code-ok">Đã ghi lại ✅</button></div>
+    </div></div>`);
+  document.querySelector('#code-ok').onclick = () => {
+    data.codeNoticeShown = true;
+    persistLocal();
+    document.querySelector('.code-notice')?.remove();
+  };
+}
+
+function persistLocal() {
+  let ok = false;
   try {
     localStorage.setItem('companion-local', JSON.stringify(data));
-  } catch {
-    alert('Trình duyệt không cho lưu dữ liệu.');
+    ok = true;
+  } catch {}
+  try {
+    if (saveToCookie(data)) ok = true;
+  } catch {}
+  if (!ok) {
+    if (!save.warned) alert('Trình duyệt không cho lưu dữ liệu. Hãy mở trang bằng Safari hoặc Chrome (không dùng tab ẩn danh).');
+    save.warned = true;
   }
+}
+
+function storageNotice() {
+  if (!IN_APP_BROWSER && storageWorks) return '';
+  return `<div class="hint" role="note"><strong>⚠️ Bài làm có thể không được lưu ở đây.</strong> Bạn đang mở trong ${IN_APP_BROWSER ? 'ứng dụng (Zalo/Facebook…)' : 'chế độ không lưu dữ liệu'}. Hãy bấm <strong>⋯</strong> → <strong>Mở bằng trình duyệt</strong> (Safari/Chrome) để giữ tiến độ học.</div>`;
 }
 
 function speak(text, rateOverride) {
@@ -160,8 +377,23 @@ function renderSettings() {
       <p id="saved" role="status"></p>
     </form>
     <div class="card section">
+      <h2>Mã học của bạn 🎒</h2>
+      ${data.syncCode
+        ? `<p>Tiến độ học được cất an toàn theo mã này. Đổi máy hay lỡ xoá trình duyệt thì nhập lại mã là học tiếp được.</p>
+           <p class="sync-code">${esc(formatCode(data.syncCode))}</p>
+           <button type="button" id="copy-code">📋 Sao chép mã</button>`
+        : `<p class="muted">${cloudOff ? 'Chưa bật lưu trữ trên máy chủ, tiến độ chỉ lưu ở trình duyệt này.' : 'Mã học sẽ được tạo sau khi bạn làm bài đầu tiên.'}</p>`}
+      <form id="restore" class="section">
+        <label>Đã có mã học ở máy khác? Nhập vào đây
+          <input name="code" placeholder="VD: ABCD-2345" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        </label>
+        <button class="primary" type="submit">Mở tiến độ</button>
+        <p id="restore-msg" role="status"></p>
+      </form>
+    </div>
+    <div class="card section">
       <h2>Dữ liệu của bạn</h2>
-      <p>Lịch sử bài làm, từ vựng đã thuộc và hội thoại lưu tại trình duyệt này. App không lưu bản ghi âm.</p>
+      <p>Lịch sử bài làm, từ vựng đã thuộc và hội thoại lưu tại trình duyệt này và trên máy chủ theo mã học (không cần email hay mật khẩu). App không lưu bản ghi âm.</p>
       <button id="clear">Xóa toàn bộ lịch sử học</button>
     </div>
   `;
@@ -171,6 +403,53 @@ function renderSettings() {
     save();
     document.querySelector('#saved').textContent = 'Đã lưu thiết lập lộ trình TOEIC.';
   };
+  const copyBtn = document.querySelector('#copy-code');
+  if (copyBtn) copyBtn.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(formatCode(data.syncCode));
+      copyBtn.textContent = '✅ Đã sao chép';
+    } catch {
+      copyBtn.textContent = 'Hãy ghi mã ra giấy nhé';
+    }
+  };
+  document.querySelector('#restore').onsubmit = async e => {
+    e.preventDefault();
+    const msg = document.querySelector('#restore-msg');
+    const code = String(new FormData(e.target).get('code')).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 8) {
+      msg.textContent = 'Mã học có 8 ký tự, ví dụ ABCD-2345. Bạn kiểm tra lại nhé!';
+      return;
+    }
+    if (code === data.syncCode) {
+      msg.textContent = 'Đây chính là mã của máy này rồi 😊';
+      return;
+    }
+    msg.textContent = 'Đang tìm tiến độ…';
+    try {
+      const r = await cloud({ action: 'load', code });
+      if (r.status === 200 && r.data) {
+        if (!confirm(`Thay tiến độ trên máy này bằng tiến độ của mã ${formatCode(code)}?`)) {
+          msg.textContent = '';
+          return;
+        }
+        adoptCloud(r.data, code);
+        data.codeNoticeShown = true;
+        persistLocal();
+        cloudReady = true;
+        document.querySelector('.code-notice')?.remove();
+        render();
+        document.querySelector('#restore-msg').textContent = '🎉 Đã mở tiến độ! Học tiếp thôi nào.';
+      } else if (r.status === 404 || r.status === 400) {
+        msg.textContent = 'Không tìm thấy mã này. Bạn kiểm tra lại từng chữ nhé!';
+      } else if (r.status === 429) {
+        msg.textContent = 'Bạn thử nhiều lần quá rồi, đợi khoảng 10 phút rồi thử lại nhé.';
+      } else {
+        msg.textContent = 'Chưa kết nối được máy chủ. Thử lại sau nhé!';
+      }
+    } catch {
+      msg.textContent = 'Không có mạng. Kết nối Internet rồi thử lại nhé!';
+    }
+  };
   document.querySelector('#clear').onclick = () => {
     if (confirm('Xóa toàn bộ kết quả Lấy gốc, Listening, Reading, từ vựng đã thuộc và lịch sử Speaking?')) {
       data.history = [];
@@ -178,6 +457,9 @@ function renderSettings() {
       data.knownWords = [];
       data.watchedVideos = [];
       data.lastVideoNum = 1;
+      data.quizState = {};
+      data.videoPos = {};
+      delete data.mockProgress;
       save();
       render();
     }
@@ -186,6 +468,10 @@ function renderSettings() {
 
 function render() {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  if (MAIN_PAGES.includes(page) && data.lastPage !== page) {
+    data.lastPage = page;
+    save();
+  }
   app.innerHTML = `<div class="top"><span>GIÁO TRÌNH TOEIC ${esc(data.targetScore || '650')}</span><span class="pill">✦ ${data.duration} phút / ngày</span></div>`;
 
   if (page === 'home') renderHome();
@@ -376,4 +662,18 @@ document.querySelectorAll('nav button').forEach(b => {
   };
 });
 
+const notice = storageNotice();
+if (notice) document.querySelector('nav')?.insertAdjacentHTML('afterend', `<div class="storage-notice">${notice}</div>`);
+
+// Back up existing progress to cookies and renew their expiry on every visit
+// (without bumping savedAt, so a newer copy from another device still wins).
+if (stored) persistLocal();
+
 render();
+
+if (data.syncCode) {
+  cloudPull().catch(() => {});
+  showCodeNotice();
+} else if (stored) {
+  scheduleCloudPush(); // existing learners get a code on their next visit
+}
