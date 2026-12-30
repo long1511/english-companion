@@ -407,6 +407,7 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
     // Localhost plays the MP4s from /videos; the deployed site streams them via the /api/video edge proxy
     // (Google Drive blocks direct cross-site <video> playback and its embedded mobile viewer renders tiny).
     const useStream = !isLocalHost && Boolean(current.driveId);
+    const videoMissing = !isLocalHost && !current.driveId; // not uploaded to the course Drive folder yet
     const videoUrl = useStream
       ? `/api/video?id=${encodeURIComponent(current.driveId)}${videoRetry ? `&r=${videoRetry}` : ''}`
       : `/videos/${encodeURIComponent(current.file)}`;
@@ -446,7 +447,14 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
           </div>
         </div>
 
-        ${`
+        ${videoMissing ? `
+          <div class="video-coming-soon">
+            <div style="font-size:48px">🎬</div>
+            <strong>Video bài này đang được cập nhật</strong>
+            <span>Bạn vẫn có thể làm bài tập bên dưới nhé! ✏️</span>
+            ${hasPractice ? `<button type="button" id="jump-practice" style="margin-top:12px">↓ Xuống bài tập kèm theo</button>` : ''}
+          </div>
+        ` : `
           <video id="course-video" class="course-video" controls playsinline preload="metadata" controlslist="nodownload noremoteplayback" disablepictureinpicture oncontextmenu="return false" src="${videoUrl}"${videoPoster ? ` poster="${videoPoster}"` : ''}>
             Trình duyệt của bạn không hỗ trợ phát video MP4.
           </video>

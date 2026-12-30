@@ -130,3 +130,4 @@ textarea:focus,input:focus,select:focus{outline:0;border-color:var(--k-primary)}
 .storage-notice .hint{margin:14px 0 0;font-size:13px;line-height:1.5}
 .sync-code{font-size:28px;font-weight:800;letter-spacing:3px;color:var(--k-primary-dk);font-family:ui-monospace,Menlo,Consolas,monospace;margin:10px 0}
 .code-notice .sync-code{font-size:20px;letter-spacing:2px}
+.video-coming-soon{margin-top:16px;padding:36px 20px;border-radius:22px;background:linear-gradient(135deg,#fff3c4,#ffe1ec);display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;color:#5a3d00}.video-coming-soon strong{font-size:18px}
