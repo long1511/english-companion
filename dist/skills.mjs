@@ -490,7 +490,8 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
 
       <div id="inline-practice"></div>
 
-      <h2 class="section">Danh sách 50 bài học (Bài 1 → 55)</h2>
+      <h2 class="section">Danh sách 50 bài học</h2>
+      <p class="muted">Bộ khóa học gốc đánh số từ Bài 1 đến Bài 55 nhưng không có Bài 20, 26, 33, 41 và 49, nên tổng cộng là 50 bài.</p>
       <div class="tabs" role="tablist">
         <button type="button" class="tab ${activeGroup === 'all' ? 'active' : ''}" data-group="all">Tất cả (${COURSE_VIDEOS.length})</button>
         ${VIDEO_GROUPS.map(g => {
