@@ -9,6 +9,8 @@
 //   { action: 'sync', pairCode, memberId, profile }  → { state }   (also delivers & clears the inbox)
 //   { action: 'send', pairCode, memberId, kind }     → { ok }      kind: 'heart' | 'nudge' | 'cheer'
 //   { action: 'leave', pairCode, memberId }          → { ok }
+//   { action: 'challenge', pairCode, memberId, game, words, seed, result } → { ok, id }   start a game for the partner
+//   { action: 'answer', pairCode, memberId, challengeId, result }          → { ok }       partner's result
 // profile = { name, emoji, days: { [dayNumber]: xp }, stats: { words, lessons, quizzes } }
 
 export const config = { runtime: 'edge' };
@@ -24,7 +26,10 @@ const KINDS = ['heart', 'nudge', 'cheer'];
 const KEEP_SECONDS = 400 * 24 * 60 * 60;
 const MAX_DAYS = 400; // per member, enough for a long streak
 const MAX_INBOX = 10;
-const LIMITS = { create: [10, 3600], join: [30, 600], sync: [300, 600], send: [60, 600], leave: [20, 3600] };
+const LIMITS = { create: [10, 3600], join: [30, 600], sync: [300, 600], send: [60, 600], leave: [20, 3600], challenge: [40, 600], answer: [60, 600] };
+const GAMES = { quiz: 10, match: 6 }; // game → number of words
+const WORD_ID_RE = /^[a-z]{3}[0-9a-z]{2}$/;
+const MAX_CHALLENGES = 12;
 
 const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -86,8 +91,30 @@ function publicState(pairCode, pair, memberId) {
       days: m.days,
       stats: m.stats,
       updatedAt: m.updatedAt
+    })),
+    // Results are stored by secret memberId; only a "me" flag and the public profile go out.
+    challenges: (pair.challenges || []).map(c => ({
+      id: c.id,
+      game: c.game,
+      words: c.words,
+      seed: c.seed,
+      byMe: c.by === memberId,
+      byName: pair.members[c.by]?.name || c.byName,
+      createdAt: c.createdAt,
+      results: Object.entries(c.results || {}).map(([id, r]) => ({
+        me: id === memberId,
+        name: pair.members[id]?.name || r.name,
+        emoji: pair.members[id]?.emoji || r.emoji,
+        score: r.score,
+        total: r.total,
+        timeMs: r.timeMs
+      }))
     }))
   };
+}
+
+function cleanResult(r, game, name, emoji) {
+  return { score: int(r?.score, GAMES[game]), total: GAMES[game], timeMs: int(r?.timeMs, 3600000), name, emoji, at: Date.now() };
 }
 
 export default async function handler(req) {
@@ -160,6 +187,38 @@ export default async function handler(req) {
       for (const [, m] of partners) m.inbox = [...(m.inbox || []), { kind: body.kind, from: me.name, at: Date.now() }].slice(-MAX_INBOX);
       await store();
       return json({ ok: true });
+    }
+
+    if (action === 'challenge') {
+      const { game } = body;
+      const words = Array.isArray(body.words) ? body.words.map(String) : [];
+      if (!GAMES[game] || words.length !== GAMES[game] || !words.every(w => WORD_ID_RE.test(w)) || new Set(words).size !== words.length) {
+        return json({ error: 'invalid_game' }, 400);
+      }
+      const id = randomString(8, ALPHABET);
+      pair.challenges = [
+        ...(pair.challenges || []),
+        {
+          id, game, words, seed: int(body.seed, 2 ** 31), by: memberId, byName: me.name, createdAt: Date.now(),
+          results: { [memberId]: cleanResult(body.result, game, me.name, me.emoji) }
+        }
+      ].slice(-MAX_CHALLENGES);
+      for (const [pid, m] of Object.entries(pair.members)) {
+        if (pid !== memberId) m.inbox = [...(m.inbox || []), { kind: 'challenge', from: me.name, at: Date.now() }].slice(-MAX_INBOX);
+      }
+      await store();
+      return json({ ok: true, id, state: publicState(pairCode, pair, memberId) });
+    }
+
+    if (action === 'answer') {
+      const c = (pair.challenges || []).find(x => x.id === String(body.challengeId || ''));
+      if (!c) return json({ error: 'challenge_not_found' }, 404);
+      if (c.results?.[memberId]) return json({ error: 'already_played' }, 409);
+      c.results = { ...(c.results || {}), [memberId]: cleanResult(body.result, c.game, me.name, me.emoji) };
+      const creator = pair.members[c.by];
+      if (creator && c.by !== memberId) creator.inbox = [...(creator.inbox || []), { kind: 'answered', from: me.name, at: Date.now() }].slice(-MAX_INBOX);
+      await store();
+      return json({ ok: true, state: publicState(pairCode, pair, memberId) });
     }
 
     // leave

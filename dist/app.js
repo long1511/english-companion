@@ -491,7 +491,7 @@ function render() {
   } else if (page === 'settings') {
     renderSettings();
   } else if (page === 'couple') {
-    renderCouple({ app, data, save, esc });
+    renderCouple({ app, data, save, esc, speak });
   } else {
     renderSkill({ page, app, data, save, esc, speak, speakSequence, start });
   }

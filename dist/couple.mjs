@@ -1,6 +1,7 @@
 // "💞 Học cùng nhau": couple streak shared between two devices through /api/pair.
 // XP is earned automatically from progress (words reviewed, quizzes, videos), counted per local day.
 import { knownVocabCount } from './vocab.mjs';
+import { GAMES, pickWords, newSeed, playGame, winnerOf, formatGameTime } from './couple_games.mjs';
 
 export const GOAL_XP = 10; // XP a person needs in a day to keep the couple streak alive
 const DAY_MS = 86400000;
@@ -10,7 +11,9 @@ const MESSAGES = {
   heart: from => `💌 ${from} vừa thả tim cho bạn!`,
   nudge: from => `⏰ ${from} nhắc bạn vào học để giữ chuỗi nè!`,
   cheer: from => `🎉 ${from} khen bạn học giỏi quá!`,
-  joined: from => `💞 ${from} đã vào học cùng bạn! Chuỗi bắt đầu từ hôm nay.`
+  joined: from => `💞 ${from} đã vào học cùng bạn! Chuỗi bắt đầu từ hôm nay.`,
+  challenge: from => `⚔️ ${from} thách đấu bạn! Vào 💞 Học cùng nhau để chơi nhé.`,
+  answered: from => `🏁 ${from} đã chơi xong thử thách của bạn – xem ai thắng nào!`
 };
 
 export const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / DAY_MS);
@@ -153,10 +156,10 @@ export async function coupleSync(data, save, { force = false } = {}) {
 }
 
 // ---------- Page ----------
-export function renderCouple({ app, data, save, esc }) {
+export function renderCouple({ app, data, save, esc, speak }) {
   const c = data.couple;
   onUpdate = () => {
-    if (app.querySelector('#couple-root')) renderCouple({ app, data, save, esc });
+    if (app.querySelector('#couple-root')) renderCouple({ app, data, save, esc, speak });
   };
 
   if (!c?.pairCode) return drawSetup();
@@ -223,6 +226,19 @@ export function renderCouple({ app, data, save, esc }) {
         </div>
         <p class="muted">🔥 cả hai cùng học · 🌗 chỉ một người học (chuỗi bị đứt) · Mỗi ngày cần ${GOAL_XP} XP: thuộc 10 từ, làm 2 bài tập, hoặc xem xong 1 video.</p>
 
+        <h2 class="section">🎮 Trò chơi ôn từ</h2>
+        <p class="muted">Bạn chơi trước, rồi ${esc(partner.name)} chơi đúng bộ câu đó trên máy của mình. Mỗi ván xong được +5 XP!</p>
+        <div class="vocab-topic-grid">
+          ${Object.entries(GAMES).map(([key, g]) => `
+            <div class="card game-card">
+              <h3>${g.title}</h3>
+              <p>${g.desc}</p>
+              <button type="button" class="primary game-new" data-game="${key}">Thách ${esc(partner.name)}</button>
+            </div>
+          `).join('')}
+        </div>
+        ${challengeList()}
+
         <h2 class="section">So tài vui</h2>
         <div class="card couple-compare">
           ${[['📚 Từ đã thuộc', 'words'], ['🎬 Bài đã học', 'lessons'], ['📝 Bài tập đã làm', 'quizzes']].map(([label, k]) => `
@@ -242,6 +258,91 @@ export function renderCouple({ app, data, save, esc }) {
     </div>
   `;
 
+  // ---------- Games ----------
+  function challengeList() {
+    const list = (state?.challenges || []).slice().reverse().slice(0, 8);
+    if (!list.length) return '';
+    return `<div class="card game-list">${list.map(ch => {
+      const g = GAMES[ch.game];
+      const mine = ch.results.find(r => r.me);
+      const theirs = ch.results.find(r => !r.me);
+      const line = r => `${esc(r.emoji)} ${ch.game === 'quiz' ? `${r.score}/${r.total} · ` : ''}${formatGameTime(r.timeMs)}`;
+      let status;
+      if (!mine) status = `<button type="button" class="primary game-play" data-id="${esc(ch.id)}">Chơi ngay</button>`;
+      else if (!theirs) status = `<span class="muted">⏳ Chờ ${esc(partner.name)} chơi · Bạn: ${line(mine)}</span>`;
+      else {
+        const w = winnerOf(ch.game, [mine, theirs]);
+        status = `<span>${w ? (w.me ? '🏆 Bạn thắng!' : `🏆 ${esc(w.name)} thắng!`) : '🤝 Hòa!'}</span> <span class="muted">${line(mine)} vs ${line(theirs)}</span>`;
+      }
+      return `<div class="game-row"><div><strong>${g.title}</strong><small>${ch.byMe ? 'Bạn thách' : `${esc(ch.byName)} thách bạn`}</small></div><div class="game-status">${status}</div></div>`;
+    }).join('')}</div>`;
+  }
+
+  const back = () => renderCouple({ app, data, save, esc, speak });
+  const recordPlay = (game, result) => {
+    data.studyHistory ??= [];
+    data.studyHistory.push({ skill: 'Trò chơi cặp đôi', title: GAMES[game].title, at: Date.now(), score: result.score, total: result.total });
+    save(); // +5 XP towards the couple streak
+  };
+  const showResult = (game, result, extra) => {
+    app.innerHTML = `
+      <div class="card vocab-done" id="couple-root-game">
+        <div style="font-size:56px">${extra.emoji}</div>
+        <h1>${extra.title}</h1>
+        <p>Kết quả của bạn: <strong>${game === 'quiz' ? `${result.score}/${result.total} câu đúng · ` : ''}${formatGameTime(result.timeMs)}</strong></p>
+        ${extra.html || ''}
+        <button type="button" class="primary" id="game-back">← Về trang Học cùng nhau</button>
+      </div>
+    `;
+    app.querySelector('#game-back').onclick = back;
+  };
+
+  app.querySelectorAll('.game-new').forEach(b => {
+    b.onclick = () => {
+      const game = b.dataset.game;
+      const words = pickWords(data, GAMES[game].words);
+      const seed = newSeed();
+      playGame({
+        app, esc, speak, game, words, seed, title: GAMES[game].title, onExit: back,
+        onDone: async result => {
+          recordPlay(game, result);
+          showResult(game, result, { emoji: '📨', title: 'Đang gửi thử thách…' });
+          const r = await api({ action: 'challenge', pairCode: c.pairCode, memberId: c.memberId, game, words, seed, result }).catch(() => ({ status: 0 }));
+          if (r.state) state = r.state;
+          showResult(game, result, r.ok
+            ? { emoji: '⚔️', title: `Đã thách ${partner.name}!`, html: `<p class="muted">${esc(partner.name)} sẽ nhận được lời thách khi mở app. Xem kết quả ở mục 🎮 nhé.</p>` }
+            : { emoji: '📶', title: 'Chưa gửi được thử thách', html: '<p class="muted">Kiểm tra mạng rồi thử lại nhé. XP của ván này vẫn được tính.</p>' });
+        }
+      });
+    };
+  });
+
+  app.querySelectorAll('.game-play').forEach(b => {
+    b.onclick = () => {
+      const ch = (state?.challenges || []).find(x => x.id === b.dataset.id);
+      if (!ch) return;
+      playGame({
+        app, esc, speak, game: ch.game, words: ch.words, seed: ch.seed, title: GAMES[ch.game].title, onExit: back,
+        onDone: async result => {
+          recordPlay(ch.game, result);
+          showResult(ch.game, result, { emoji: '⏳', title: 'Đang chấm…' });
+          const r = await api({ action: 'answer', pairCode: c.pairCode, memberId: c.memberId, challengeId: ch.id, result }).catch(() => ({ status: 0 }));
+          if (r.state) state = r.state;
+          const theirs = ch.results.find(x => !x.me);
+          const w = theirs ? winnerOf(ch.game, [{ ...result, me: true }, theirs]) : null;
+          const fmt = x => `${ch.game === 'quiz' ? `${x.score}/${x.total} · ` : ''}${formatGameTime(x.timeMs)}`;
+          showResult(ch.game, result, r.ok
+            ? {
+                emoji: w ? (w.me ? '🏆' : '💪') : '🤝',
+                title: w ? (w.me ? 'Bạn thắng rồi!' : `${theirs.name} thắng ván này!`) : 'Hòa nhau!',
+                html: theirs ? `<p>${esc(theirs.emoji)} ${esc(theirs.name)}: <strong>${fmt(theirs)}</strong></p>` : ''
+              }
+            : { emoji: '📶', title: 'Chưa gửi được kết quả', html: '<p class="muted">Kiểm tra mạng rồi thử lại nhé.</p>' });
+        }
+      });
+    };
+  });
+
   app.querySelectorAll('.couple-send').forEach(b => {
     b.onclick = async () => {
       b.disabled = true;
@@ -259,7 +360,7 @@ export function renderCouple({ app, data, save, esc }) {
     state = null;
     save();
     updateNavBadge();
-    renderCouple({ app, data, save, esc });
+    renderCouple({ app, data, save, esc, speak });
   };
 
   // ---------- Setup (no pair yet) ----------
@@ -329,7 +430,7 @@ export function renderCouple({ app, data, save, esc }) {
       state = r.state;
       save();
       updateNavBadge();
-      renderCouple({ app, data, save, esc });
+      renderCouple({ app, data, save, esc, speak });
     };
     app.querySelector('#couple-join').onclick = async () => {
       if (!ready()) return;
@@ -346,7 +447,7 @@ export function renderCouple({ app, data, save, esc }) {
       save();
       updateNavBadge();
       toast('💞 Đã kết nối! Chuỗi của hai bạn bắt đầu từ hôm nay.');
-      renderCouple({ app, data, save, esc });
+      renderCouple({ app, data, save, esc, speak });
     };
   }
 }

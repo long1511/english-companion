@@ -27,6 +27,7 @@ const STATIC_FILES = {
   '/vocab_bank.mjs': 'vocab_bank.mjs',
   '/ets_tests.mjs': 'ets_tests.mjs',
   '/couple.mjs': 'couple.mjs',
+  '/couple_games.mjs': 'couple_games.mjs',
   '/style.css': 'style.css'
 };
 
