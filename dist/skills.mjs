@@ -8,7 +8,11 @@ import {
 } from './curriculum.mjs';
 import { VIDEO_GROUPS, COURSE_VIDEOS, PDF_LABELS, DRIVE_PDF_IDS } from './videos.mjs';
 import { LESSON_QUIZZES } from './lesson_quizzes.mjs';
-import { MOCK_TESTS } from './mock_tests.mjs';
+import { MOCK_TESTS as PDF_MOCK_TESTS } from './mock_tests.mjs';
+import { ETS_TESTS } from './ets_tests.mjs';
+
+// Full ETS Reading tests first, then the shorter course practice tests.
+const MOCK_TESTS = [...ETS_TESTS, ...PDF_MOCK_TESTS];
 import { renderVocab, knownVocabCount, TOTAL_WORDS } from './vocab.mjs';
 
 let activeMockTimer = null;
@@ -662,7 +666,7 @@ function renderMockTests({ app, data, save, esc }) {
     app.innerHTML = `
       <span class="eyebrow">⏱️ THỬ SỨC CÓ BẤM GIỜ</span>
       <h1>Thi thử – bạn làm được! 💪</h1>
-      <p>Toàn bộ câu hỏi được trích trực tiếp từ các đề PDF đính kèm trong khóa học (<code>Grammar Review Test 1–3</code>, <code>B53 Email/Double Passage</code>, <code>B54 Quảng cáo</code>), có đồng hồ đếm ngược, chấm điểm tức thì và giải thích tiếng Việt.</p>
+      <p>Làm đề như thi thật: có đồng hồ đếm ngược, chấm điểm ngay và xem đáp án từng câu. Đề <strong>ETS 기출</strong> là đề Reading đầy đủ 100 câu (75 phút); các đề ngắn bên dưới lấy từ tài liệu của khóa học.</p>
       <div class="skill-grid section">
         ${MOCK_TESTS.map((t, i) => {
           const attempts = (data.studyHistory || []).filter(h => h.testId === t.id);
