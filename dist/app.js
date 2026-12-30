@@ -134,7 +134,7 @@ const data = {
   ...stored
 };
 
-const MAIN_PAGES = ['home', 'mock', 'speaking', 'topics', 'progress', 'settings'];
+const MAIN_PAGES = ['home', 'vocab', 'mock', 'speaking', 'topics', 'progress', 'settings'];
 let page = MAIN_PAGES.includes(data.lastPage) ? data.lastPage : 'home';
 
 // Ask the browser not to evict our saved progress (best effort; ignored where unsupported).
@@ -455,6 +455,8 @@ function renderSettings() {
       data.history = [];
       data.studyHistory = [];
       data.knownWords = [];
+      data.vocabSrs = '';
+      delete data.vocabDaily;
       data.watchedVideos = [];
       data.lastVideoNum = 1;
       data.quizState = {};

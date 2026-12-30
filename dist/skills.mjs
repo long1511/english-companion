@@ -9,6 +9,7 @@ import {
 import { VIDEO_GROUPS, COURSE_VIDEOS, PDF_LABELS, DRIVE_PDF_IDS } from './videos.mjs';
 import { LESSON_QUIZZES } from './lesson_quizzes.mjs';
 import { MOCK_TESTS } from './mock_tests.mjs';
+import { renderVocab, knownVocabCount, TOTAL_WORDS } from './vocab.mjs';
 
 let activeMockTimer = null;
 function clearMockTimer() {
@@ -78,7 +79,7 @@ export function studySummary(data) {
   const hist = data.studyHistory || [];
   return [
     { key: 'home', label: 'Video bài giảng đã học', count: (data.watchedVideos || []).length, extra: `/ ${COURSE_VIDEOS.length} bài` },
-    { key: 'home', label: 'Từ vựng đã thuộc', count: (data.knownWords || []).length, extra: 'từ vựng TOEIC' },
+    { key: 'vocab', label: 'Từ vựng đã thuộc', count: knownVocabCount(data), extra: `/ ${TOTAL_WORDS} từ TOEIC` },
     { key: 'home', label: 'Bài tập Ngữ/Nghe/Đọc', count: hist.length, extra: 'lượt làm đã lưu' },
     { key: 'speaking', label: 'Speaking bổ trợ', count: (data.history || []).length, extra: 'buổi hội thoại' }
   ];
@@ -427,7 +428,7 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
         <div class="row" style="justify-content:space-between">
           <div>
             <span class="eyebrow">⭐ HÀNH TRÌNH CỦA BẠN</span>
-            <h3 style="margin:6px 0">${watchedSet.size} / ${COURSE_VIDEOS.length} bài hoàn thành · ${(data.knownWords || []).length} từ đã thuộc</h3>
+            <h3 style="margin:6px 0">${watchedSet.size} / ${COURSE_VIDEOS.length} bài hoàn thành · ${knownVocabCount(data)} từ đã thuộc</h3>
           </div>
           <button type="button" id="toggle-watched" class="${isWatched ? 'primary' : ''}">${isWatched ? '🎉 Đã học xong bài này' : '✅ Đánh dấu đã học xong'}</button>
         </div>
@@ -837,6 +838,10 @@ export function renderSkill({ page, app, data, save, esc, speak, speakSequence, 
 
   if (page === 'mock') {
     return renderMockTests({ app, data, save, esc });
+  }
+
+  if (page === 'vocab') {
+    return renderVocab({ app, data, save, esc, speak });
   }
 
   if (page === 'speaking') {

@@ -22,6 +22,8 @@ const STATIC_FILES = {
   '/lesson_quizzes.mjs': 'lesson_quizzes.mjs',
   '/mock_tests.mjs': 'mock_tests.mjs',
   '/corrections.mjs': 'corrections.mjs',
+  '/vocab.mjs': 'vocab.mjs',
+  '/vocab_bank.mjs': 'vocab_bank.mjs',
   '/style.css': 'style.css'
 };
 
