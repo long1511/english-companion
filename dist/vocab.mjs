@@ -204,7 +204,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
     };
 
     const drawCard = () => {
-      if (!queue.length) return drawDone();
+      if (!queue.length) return mode === 'new' ? startPractice(words, drawDone) : drawDone();
       const w = queue[0];
       const t = TOPICS.find(x => x.id === w.topic);
       app.innerHTML = `
@@ -271,12 +271,13 @@ export function renderVocab({ app, data, save, esc, speak }) {
       sayWord(w.word);
     };
 
-    const drawDone = () => {
+    const drawDone = practice => {
       app.innerHTML = `
         <div class="card vocab-done">
           <div style="font-size:64px">🎉</div>
           <h1>Giỏi quá!</h1>
           <p>Bạn vừa ${mode === 'review' ? 'ôn' : 'học'} <strong>${total}</strong> từ, nhớ ngay <strong>${remembered}</strong> từ.</p>
+          ${practice ? `<p>Luyện tập: <strong>${practice.firstTry}/${practice.asked}</strong> câu đúng ngay lần đầu.${practice.weak.length ? ` Các từ cần ôn thêm hôm nay: <strong lang="en">${practice.weak.map(esc).join(', ')}</strong>.` : ' Không sai từ nào – tuyệt vời! 🌟'}</p>` : ''}
           <p class="muted">Các từ sẽ quay lại để ôn sau 1, 3, 7, 14 và 30 ngày – ôn đều là nhớ lâu!</p>
           <div class="row" style="justify-content:center">
             <button type="button" class="primary" id="done-quiz">🎯 Đố vui ngay</button>
@@ -289,6 +290,191 @@ export function renderVocab({ app, data, save, esc, speak }) {
     };
 
     drawCard();
+  };
+
+  // ---------- Practice rounds after new flashcards ----------
+  // Recognition → listening → recall → spelling. Every miss is asked again at the end of its round.
+  const normalize = s => String(s).toLowerCase().replace(/[^a-z]/g, '');
+  const startPractice = (words, onFinish) => {
+    const canSpeak = Boolean(window.speechSynthesis);
+    const rounds = [
+      { kind: 'meaning', title: '🧠 Chọn nghĩa đúng', ask: 'Từ này nghĩa là gì?' },
+      ...(canSpeak ? [{ kind: 'listen', title: '👂 Nghe và chọn từ', ask: 'Bạn nghe thấy từ nào?' }] : []),
+      { kind: 'word', title: '🔤 Chọn từ tiếng Anh', ask: 'Từ tiếng Anh nào có nghĩa là:' },
+      { kind: 'type', title: '⌨️ Gõ lại từ', ask: 'Gõ từ tiếng Anh có nghĩa là:' }
+    ];
+    const misses = new Map(); // word id -> number of wrong answers
+    let asked = 0;
+    let firstTry = 0;
+    let ri = 0;
+    let queue = shuffle(words);
+    const triedThisRound = new Set();
+
+    const optionsFor = (w, field) => {
+      const pool = shuffle(words.filter(x => x.id !== w.id));
+      const extra = shuffle(ALL_WORDS.filter(x => x.topic === w.topic && x.id !== w.id));
+      const out = [];
+      for (const o of [...pool, ...extra]) {
+        if (o[field] !== w[field] && !out.includes(o[field])) out.push(o[field]);
+        if (out.length === 3) break;
+      }
+      return shuffle([w[field], ...out]);
+    };
+
+    const miss = w => misses.set(w.id, (misses.get(w.id) || 0) + 1);
+    const record = (w, ok) => {
+      if (!triedThisRound.has(w.id)) {
+        triedThisRound.add(w.id);
+        asked++;
+        if (ok) firstTry++;
+      }
+      if (!ok) miss(w);
+    };
+
+    const finish = () => {
+      const weak = words.filter(w => (misses.get(w.id) || 0) >= 2);
+      for (const w of weak) srs.set(w.id, { box: 1, due: today() }); // back into today's review
+      commit();
+      onFinish({ asked, firstTry, weak: weak.map(w => w.word) });
+    };
+
+    const next = () => {
+      if (!app.querySelector('#prac-exit')) return; // user left the practice before the auto-advance fired
+      queue.shift();
+      draw();
+    };
+    const again = w => {
+      queue.shift();
+      queue.push(w);
+      draw();
+    };
+
+    const header = round => `
+      <div class="row" style="justify-content:space-between">
+        <button type="button" id="prac-exit">← Thoát</button>
+        <span class="pill">Vòng ${ri + 1}/${rounds.length} · còn ${queue.length} câu</span>
+      </div>
+      <div class="progress-bar" style="margin-top:14px"><div class="progress-fill" style="width:${Math.round((ri / rounds.length) * 100)}%"></div></div>
+      <h2 class="prac-title">${round.title}</h2>
+    `;
+
+    const draw = () => {
+      if (!queue.length) {
+        ri++;
+        if (ri >= rounds.length) return finish();
+        queue = shuffle(words);
+        triedThisRound.clear();
+      }
+      const round = rounds[ri];
+      const w = queue[0];
+      if (round.kind === 'type') return drawType(round, w);
+
+      const field = round.kind === 'meaning' ? 'meaning' : 'word';
+      const options = optionsFor(w, field);
+      const prompt = round.kind === 'meaning'
+        ? `<h2 lang="en" class="prac-prompt">${esc(w.word)} <button type="button" class="mini" id="prac-say">🔊</button></h2><p class="muted">${esc(w.ipa)}</p>`
+        : round.kind === 'listen'
+          ? `<button type="button" class="prac-listen" id="prac-say">🔊</button><p class="muted">Bấm loa để nghe lại</p>`
+          : `<h2 class="prac-prompt">${esc(w.meaning)}</h2>`;
+      app.innerHTML = `
+        ${header(round)}
+        <div class="card quiz-card">
+          <p class="muted" style="margin:0">${round.ask}</p>
+          ${prompt}
+          <div class="quiz-options">
+            ${options.map((o, i) => `<button type="button" class="quiz-option" data-i="${i}" ${field === 'word' ? 'lang="en"' : ''}>${esc(o)}</button>`).join('')}
+          </div>
+          <div id="prac-feedback" role="status"></div>
+        </div>
+      `;
+      app.querySelector('#prac-exit').onclick = drawHome;
+      app.querySelector('#prac-say')?.addEventListener('click', () => sayWord(w.word));
+      if (round.kind !== 'word') sayWord(w.word);
+      app.querySelectorAll('.quiz-option').forEach(b => {
+        b.onclick = () => {
+          const ok = options[Number(b.dataset.i)] === w[field];
+          record(w, ok);
+          app.querySelectorAll('.quiz-option').forEach(x => {
+            x.disabled = true;
+            if (options[Number(x.dataset.i)] === w[field]) x.classList.add('right');
+          });
+          if (ok) {
+            app.querySelector('#prac-feedback').innerHTML = '<p class="prac-ok">🎉 Đúng rồi!</p>';
+            if (round.kind === 'word') sayWord(w.word);
+            setTimeout(next, 800);
+            return;
+          }
+          b.classList.add('wrong');
+          app.querySelector('#prac-feedback').innerHTML = `
+            <div class="explain-box wrong" style="margin-top:14px"><strong lang="en">${esc(w.word)}</strong> ${esc(w.ipa)} = ${esc(w.meaning)}<br><span class="muted">Câu này sẽ được hỏi lại ở cuối vòng.</span></div>
+            <button type="button" class="primary section" id="prac-next">Tiếp tục →</button>
+          `;
+          sayWord(w.word);
+          app.querySelector('#prac-next').onclick = () => again(w);
+        };
+      });
+    };
+
+    const drawType = (round, w) => {
+      let shown = 1; // letters revealed as a hint
+      let tries = 0;
+      const target = w.word;
+      const hintText = () => target.split('').map((ch, i) => (/[a-z]/i.test(ch) ? (i < shown ? ch : '_') : ch)).join(' ');
+      app.innerHTML = `
+        ${header(round)}
+        <div class="card quiz-card">
+          <p class="muted" style="margin:0">${round.ask}</p>
+          <h2 class="prac-prompt">${esc(w.meaning)}</h2>
+          <p class="prac-hint" lang="en" id="prac-hint">${esc(hintText())}</p>
+          <form id="prac-form" class="prac-type">
+            <input id="prac-input" lang="en" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Gõ từ ở đây…" aria-label="Gõ từ tiếng Anh">
+            <div class="row" style="justify-content:center">
+              <button type="button" id="prac-more">💡 Gợi ý thêm chữ</button>
+              <button type="submit" class="primary">Kiểm tra ✓</button>
+            </div>
+          </form>
+          <div id="prac-feedback" role="status"></div>
+        </div>
+      `;
+      const input = app.querySelector('#prac-input');
+      const fb = app.querySelector('#prac-feedback');
+      input.focus();
+      app.querySelector('#prac-exit').onclick = drawHome;
+      app.querySelector('#prac-more').onclick = () => {
+        shown = Math.min(target.length, shown + 1);
+        app.querySelector('#prac-hint').textContent = hintText();
+        input.focus();
+      };
+      app.querySelector('#prac-form').onsubmit = e => {
+        e.preventDefault();
+        if (!input.value.trim()) return;
+        const ok = normalize(input.value) === normalize(target);
+        if (ok) {
+          record(w, tries === 0);
+          sayWord(w.word);
+          fb.innerHTML = `<p class="prac-ok">🎉 Đúng rồi! <span lang="en">${esc(target)}</span></p>`;
+          input.disabled = true;
+          setTimeout(next, 900);
+          return;
+        }
+        tries++;
+        if (tries === 1) {
+          fb.innerHTML = '<p class="prac-try">🤔 Gần đúng rồi, thử lại nhé! (Có thể bấm 💡 để xem thêm chữ)</p>';
+          input.select();
+          return;
+        }
+        record(w, false);
+        input.disabled = true;
+        fb.innerHTML = `
+          <div class="explain-box wrong" style="margin-top:14px">Đáp án: <strong lang="en">${esc(target)}</strong> ${esc(w.ipa)}<br><span class="muted">Câu này sẽ được hỏi lại ở cuối vòng.</span></div>
+          <button type="button" class="primary section" id="prac-next">Tiếp tục →</button>
+        `;
+        sayWord(w.word);
+        app.querySelector('#prac-next').onclick = () => again(w);
+      };
+    };
+
+    draw();
   };
 
   // ---------- Quiz ----------
