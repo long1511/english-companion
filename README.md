@@ -18,6 +18,7 @@ Open http://localhost:3000. Server binds to loopback only (`127.0.0.1`). No depe
 - **Listening (Part 1–4)**: Bài luyện theo từng Part (kèm minh họa SVG cho Part 1, đọc phân vai cho Part 3), tùy chỉnh tốc độ `0.75× Mất gốc` / `0.9×` / `1× Chuẩn`, transcript song ngữ và giải thích bẫy.
 - **Reading (Part 5–7)**: Part 5 (Chặng 1–3), Part 6 điền đoạn văn, Part 7 đoạn đơn và đoạn kép (Double Passage) kèm giải thích chi tiết từng câu.
 - **Speaking công sở bổ trợ**: Giữ nguyên hội thoại với Alex, khung câu gợi ý cho người mất gốc và bộ sửa lỗi ngữ pháp offline (`dist/corrections.mjs`).
+- **Thi thử kiểu Study4 (`renderMockTests` trong `dist/skills.mjs`)**: bấm giờ, phiếu trả lời nhảy nhanh tới câu bất kỳ, đánh dấu câu xem lại, làm tiếp khi thoát giữa chừng. Nộp bài có điểm Reading quy đổi ước tính (5–495, đề Reading 100 câu), kết quả từng Part, lọc xem lại câu sai / bỏ trống / đánh dấu, luyện lại câu sai, luyện theo Part (không giới hạn giờ) và lịch sử làm đề.
 
 Run tests with:
 
@@ -25,4 +26,4 @@ Run tests with:
 node --test corrections.test.mjs
 ```
 
-Note: These are foundation TOEIC curriculum exercises using browser speech synthesis and offline grammar rules; full timed 200-question mock tests, official score estimates, and pronunciation scoring are not connected yet.
+Note: These are foundation TOEIC curriculum exercises using browser speech synthesis and offline grammar rules; mock tests cover Reading only (no full 200-question Listening + Reading test yet), the scaled score is an estimate from an unofficial conversion table, and pronunciation scoring is not connected yet.

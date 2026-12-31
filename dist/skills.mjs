@@ -647,172 +647,423 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
   draw();
 }
 
+// ---------- Mock tests (Study4-style) ----------
+// Reading raw score (0–100) → approximate TOEIC Reading scaled range (5–495).
+// Unofficial reference table: ETS scales each form differently, so this is only an estimate.
+const RC_SCALE = [
+  [96, 460, 495], [91, 425, 490], [86, 395, 465], [81, 370, 440], [76, 335, 415],
+  [71, 310, 390], [66, 280, 365], [61, 250, 335], [56, 220, 305], [51, 195, 270],
+  [46, 165, 240], [41, 140, 215], [36, 115, 180], [31, 95, 145], [26, 75, 120],
+  [21, 60, 95], [16, 45, 75], [11, 30, 55], [6, 15, 40], [1, 5, 30], [0, 5, 5]
+];
+export function estimateReading(raw) {
+  const [, low, high] = RC_SCALE.find(([min]) => raw >= min);
+  return { low, high, mid: Math.round((low + high) / 10) * 5 };
+}
+
+const qNumber = item => Number((item.q.match(/^(\d+)\./) || [])[1]) || null;
+const isFullReading = test => test.questions.length === 100 && qNumber(test.questions[0]) === 101;
+
+// Index of the passage each question belongs to (passages sit on the first question of a group).
+function passageIndexes(test) {
+  let last = null;
+  return test.questions.map((q, i) => {
+    if (q.passage) last = i;
+    return last;
+  });
+}
+
+// Part of a question: from the official numbering (101–200) when present, else from the test layout.
+function partOf(test, qi, passageOf) {
+  const n = qNumber(test.questions[qi]);
+  if (n >= 101) return n <= 130 ? 'Part 5' : n <= 146 ? 'Part 6' : 'Part 7';
+  if (passageOf[qi] === null) return 'Part 5';
+  return /Part 7/.test(test.title) && !/Part 6/.test(test.title) ? 'Part 7' : 'Part 6';
+}
+
 function renderMockTests({ app, data, save, esc }) {
   clearMockTimer();
   data.studyHistory ??= [];
-  let activeTestIdx = null;
-  let remainingSec = 0;
-  let paused = false;
-  let submitted = false;
 
   const formatTime = sec => {
-    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const h = Math.floor(sec / 3600);
+    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
     const s = String(sec % 60).padStart(2, '0');
-    return `${m}:${s}`;
+    return h ? `${h}:${m}:${s}` : `${m}:${s}`;
+  };
+  const fmtDate = ts => new Date(ts).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const testById = id => MOCK_TESTS.find(t => t.id === id);
+  const partsOfTest = test => {
+    const po = passageIndexes(test);
+    const map = new Map();
+    test.questions.forEach((_, qi) => {
+      const p = partOf(test, qi, po);
+      map.set(p, [...(map.get(p) || []), qi]);
+    });
+    return map; // part -> question indexes, in order
   };
 
+  // Older saved progress stored answers as { 'mq-3': '1' }; normalise to { 3: 1 }.
+  const normaliseProgress = p => {
+    if (!p) return p;
+    p.mode ??= 'exam';
+    p.flags ??= [];
+    p.elapsedSec ??= 0;
+    const answers = {};
+    for (const [k, v] of Object.entries(p.answers || {})) answers[String(k).replace(/^mq-/, '')] = Number(v);
+    p.answers = answers;
+    return p;
+  };
+
+  // ---------- Test list ----------
   const drawList = () => {
     clearMockTimer();
-    activeTestIdx = null;
+    const inProgress = normaliseProgress(data.mockProgress);
+    const history = data.studyHistory.filter(h => h.testId && testById(h.testId)).slice(-15).reverse();
     app.innerHTML = `
       <span class="eyebrow">⏱️ THỬ SỨC CÓ BẤM GIỜ</span>
       <h1>Thi thử – bạn làm được! 💪</h1>
-      <p>Làm đề như thi thật: có đồng hồ đếm ngược, chấm điểm ngay và xem đáp án từng câu. Đề <strong>ETS 기출</strong> là đề Reading đầy đủ 100 câu (75 phút); các đề ngắn bên dưới lấy từ tài liệu của khóa học.</p>
+      <p>Làm đề như thi thật: đồng hồ đếm ngược, phiếu trả lời để nhảy nhanh tới câu bất kỳ, đánh dấu câu cần xem lại. Nộp bài là có ngay <strong>điểm quy đổi TOEIC</strong> (đề Reading 100 câu), kết quả từng Part và chế độ xem lại câu sai. Muốn luyện nhẹ hơn thì chọn <strong>Luyện theo Part</strong> (không giới hạn giờ).</p>
       <div class="skill-grid section">
         ${MOCK_TESTS.map((t, i) => {
-          const attempts = (data.studyHistory || []).filter(h => h.testId === t.id);
-          const best = attempts.length ? Math.max(...attempts.map(a => Math.round((a.score / a.total) * 100))) : null;
-          const inProgress = data.mockProgress?.testId === t.id ? data.mockProgress : null;
+          const exams = data.studyHistory.filter(h => h.testId === t.id && (h.mode || 'exam') === 'exam');
+          const best = exams.length ? exams.reduce((a, b) => (b.score / b.total > a.score / a.total ? b : a)) : null;
+          const parts = [...partsOfTest(t).entries()];
+          const resume = inProgress?.testId === t.id ? inProgress : null;
           return `
-            <div class="card">
+            <div class="card mock-card">
               <span class="badge">${esc(t.level)}</span>
               <h3>${esc(t.title)}</h3>
               <p>${esc(t.desc)}</p>
-              <p class="muted">Thời gian: <strong>${t.minutes} phút</strong> · Nguồn: ${esc(t.source)}${best !== null ? ` · Cao nhất: <strong>${best}%</strong>` : ''}</p>
-              <button type="button" class="primary start-mock" data-idx="${i}">${inProgress ? `▶ Làm tiếp (còn ${formatTime(inProgress.remainingSec)})` : 'Bắt đầu bấm giờ →'}</button>
+              <p class="muted">Thời gian: <strong>${t.minutes} phút</strong> · ${t.questions.length} câu · ${parts.map(([p, qs]) => `${p}: ${qs.length}`).join(' · ')}</p>
+              ${best ? `<p class="mock-best">🏆 Tốt nhất: <strong>${best.score}/${best.total}</strong>${isFullReading(t) ? ` · ≈ <strong>${estimateReading(best.score).mid}</strong>/495 điểm Reading` : ` (${Math.round((best.score / best.total) * 100)}%)`} · ${exams.length} lần thi</p>` : ''}
+              <div class="row">
+                ${resume ? `<button type="button" class="primary resume-mock" data-idx="${i}">▶ Làm tiếp ${resume.mode === 'exam' ? `(còn ${formatTime(resume.remainingSec)})` : '(luyện tập)'}</button>` : ''}
+                <button type="button" class="${resume ? '' : 'primary'} start-mock" data-idx="${i}">${resume ? 'Thi lại từ đầu' : 'Thi thật – bấm giờ →'}</button>
+                ${parts.length > 1 || t.questions.length > 20 ? `<button type="button" class="practice-mock" data-idx="${i}">🎯 Luyện theo Part</button>` : ''}
+              </div>
+              <div class="mock-part-picker" data-idx="${i}" hidden>
+                <p class="muted" style="margin:12px 0 6px">Chọn Part muốn luyện (không giới hạn giờ, chấm và giải thích như thi thật):</p>
+                <div class="row">
+                  ${parts.map(([p, qs]) => `<label class="mock-chip"><input type="checkbox" value="${esc(p)}" checked> ${esc(p)} <small>${qs.length} câu</small></label>`).join('')}
+                </div>
+                <button type="button" class="primary start-practice" data-idx="${i}" style="margin-top:10px">Bắt đầu luyện →</button>
+              </div>
             </div>
           `;
         }).join('')}
       </div>
+      <h2 class="section">📈 Lịch sử làm đề</h2>
+      ${history.length ? `
+        <div class="card mock-history">
+          <table>
+            <thead><tr><th>Ngày</th><th>Đề</th><th>Chế độ</th><th>Kết quả</th><th>Điểm ước tính</th><th>Thời gian</th></tr></thead>
+            <tbody>
+              ${history.map(h => `
+                <tr>
+                  <td>${fmtDate(h.at)}</td>
+                  <td>${esc(h.title)}</td>
+                  <td>${(h.mode || 'exam') === 'exam' ? 'Thi thật' : 'Luyện tập'}</td>
+                  <td><strong>${h.score}/${h.total}</strong> (${Math.round((h.score / h.total) * 100)}%)</td>
+                  <td>${h.scaled ? `≈ ${h.scaled}/495` : '–'}</td>
+                  <td>${h.spentSec ? formatTime(h.spentSec) : '–'}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : '<p class="muted">Chưa có lần làm đề nào. Làm đề đầu tiên để thấy tiến bộ ở đây nhé!</p>'}
     `;
-    app.querySelectorAll('.start-mock').forEach(btn => {
-      btn.onclick = () => startTest(Number(btn.dataset.idx));
+    app.querySelectorAll('.resume-mock').forEach(b => (b.onclick = () => startTest(Number(b.dataset.idx))));
+    app.querySelectorAll('.start-mock').forEach(b => (b.onclick = () => startTest(Number(b.dataset.idx), { fresh: true, mode: 'exam' })));
+    app.querySelectorAll('.practice-mock').forEach(b => {
+      b.onclick = () => {
+        const picker = app.querySelector(`.mock-part-picker[data-idx="${b.dataset.idx}"]`);
+        picker.hidden = !picker.hidden;
+      };
+    });
+    app.querySelectorAll('.start-practice').forEach(b => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.idx);
+        const test = MOCK_TESTS[idx];
+        const chosen = [...app.querySelectorAll(`.mock-part-picker[data-idx="${idx}"] input:checked`)].map(i => i.value);
+        if (!chosen.length) return;
+        const parts = partsOfTest(test);
+        const qset = chosen.flatMap(p => parts.get(p)).sort((a, c) => a - c);
+        startTest(idx, { fresh: true, mode: 'practice', qset, label: chosen.join(' + ') });
+      };
     });
   };
 
-  const startTest = (idx, fresh = false) => {
+  // ---------- Taking a test ----------
+  const startTest = (idx, opts = {}) => {
     clearMockTimer();
-    activeTestIdx = idx;
     const test = MOCK_TESTS[idx];
-    if (fresh || data.mockProgress?.testId !== test.id) {
-      data.mockProgress = { testId: test.id, answers: {}, remainingSec: test.minutes * 60 };
+    if (opts.fresh || data.mockProgress?.testId !== test.id) {
+      data.mockProgress = {
+        testId: test.id,
+        mode: opts.mode || 'exam',
+        qset: opts.qset || null,
+        label: opts.label || '',
+        answers: {},
+        flags: [],
+        remainingSec: test.minutes * 60,
+        elapsedSec: 0
+      };
       save();
     }
-    const progress = data.mockProgress;
-    remainingSec = Math.max(1, Number(progress.remainingSec) || test.minutes * 60);
-    paused = false;
-    submitted = false;
+    const progress = normaliseProgress(data.mockProgress);
+    const exam = progress.mode === 'exam';
+    const qset = progress.qset || test.questions.map((_, i) => i);
+    const passageOf = passageIndexes(test);
+    const flags = new Set(progress.flags);
+    let remainingSec = Math.max(1, Number(progress.remainingSec) || test.minutes * 60);
+    let elapsedSec = Number(progress.elapsedSec) || 0;
+    let paused = false;
+    let submitted = false;
+    const numberOf = (qi, pos) => qNumber(test.questions[qi]) || pos + 1;
+    const title = exam ? test.title : `${test.title} · Luyện ${progress.label || 'tập'}`;
+
+    let shownPassage = null;
+    const questionsHtml = qset.map((qi, pos) => {
+      const item = test.questions[qi];
+      const pidx = passageOf[qi];
+      let passageHtml = '';
+      if (pidx !== null && pidx !== shownPassage) {
+        shownPassage = pidx;
+        passageHtml = `<div class="passage-box" data-pbox="${pidx}" lang="en">${esc(test.questions[pidx].passage)}</div>`;
+      }
+      return `
+        ${passageHtml}
+        <div class="mcq-group" data-qi="${qi}" data-pg="${pidx ?? ''}" id="mq-${qi}" tabindex="-1">
+          <div class="mock-q-head">
+            <span class="mock-q-no">Câu ${numberOf(qi, pos)}</span>
+            <button type="button" class="mock-flag ${flags.has(qi) ? 'on' : ''}" data-qi="${qi}" aria-pressed="${flags.has(qi)}">🚩 ${flags.has(qi) ? 'Đã đánh dấu' : 'Đánh dấu'}</button>
+          </div>
+          <p class="mcq-title" lang="en">${esc(item.q)}</p>
+          <div class="mcq-options">
+            ${item.options.map((opt, oi) => `
+              <label class="mcq-option">
+                <input type="radio" name="mq-${qi}" value="${oi}" ${progress.answers[qi] === oi ? 'checked' : ''}>
+                <span lang="en"><strong>${String.fromCharCode(65 + oi)}.</strong> ${esc(opt)}</span>
+              </label>`).join('')}
+          </div>
+          <div class="mcq-feedback" hidden></div>
+        </div>`;
+    }).join('');
 
     app.innerHTML = `
-      <div class="row" style="justify-content:space-between;align-items:center">
+      <div class="mock-top">
         <div>
-          <span class="badge">${esc(test.level)}</span>
-          <h1 style="font-size:28px;margin:8px 0 4px">${esc(test.title)}</h1>
+          <span class="badge">${exam ? esc(test.level) : '🎯 LUYỆN TẬP · KHÔNG GIỚI HẠN GIỜ'}</span>
+          <h1 class="mock-title">${esc(title)}</h1>
         </div>
         <div class="row">
-          <span class="pill" id="mock-timer" style="font-size:18px;font-weight:700;color:#284e40">⏱ ${formatTime(remainingSec)}</span>
+          <span class="pill mock-timer" id="mock-timer">⏱ ${formatTime(exam ? remainingSec : elapsedSec)}</span>
           <button type="button" id="mock-pause">Tạm dừng</button>
           <button type="button" id="mock-back">← Danh sách đề</button>
         </div>
       </div>
-
-      <form id="mock-form" class="section">
-        ${test.questions.map((item, qi) => `
-          ${item.passage ? `<div class="passage-box" lang="en">${esc(item.passage)}</div>` : ''}
-          <div class="mcq-group" data-qi="${qi}">
-            <p class="mcq-title" lang="en">${esc(item.q)}</p>
-            <div class="mcq-options">
-              ${item.options.map((opt, oi) => `
-                <label class="mcq-option">
-                  <input type="radio" name="mq-${qi}" value="${oi}">
-                  <span lang="en"><strong>${String.fromCharCode(65 + oi)}.</strong> ${esc(opt)}</span>
-                </label>
-              `).join('')}
-            </div>
-            <div class="mcq-feedback" hidden></div>
+      <div id="mock-result"></div>
+      <div class="mock-layout">
+        <form id="mock-form" class="mock-questions">${questionsHtml}</form>
+        <aside class="card mock-sheet" aria-label="Phiếu trả lời">
+          <h3>Phiếu trả lời</h3>
+          <p class="mock-sheet-stats" id="mock-stats"></p>
+          <div class="mock-sheet-grid">
+            ${qset.map((qi, pos) => `<button type="button" class="sheet-cell" data-qi="${qi}" title="Câu ${numberOf(qi, pos)}">${numberOf(qi, pos)}</button>`).join('')}
           </div>
-        `).join('')}
-        <button type="submit" id="mock-submit" class="primary section">Nộp bài &amp; xem giải thích</button>
-      </form>
-      <div id="mock-result" class="section" role="status"></div>
+          <p class="mock-legend" id="mock-legend"><span class="sw answered"></span>Đã làm <span class="sw flagged"></span>Đánh dấu <span class="sw"></span>Chưa làm</p>
+          <button type="button" class="primary" id="mock-submit">Nộp bài</button>
+        </aside>
+      </div>
     `;
 
+    const form = app.querySelector('#mock-form');
     const timerEl = app.querySelector('#mock-timer');
     const pauseBtn = app.querySelector('#mock-pause');
-    const form = app.querySelector('#mock-form');
+    const sheetCell = qi => app.querySelector(`.sheet-cell[data-qi="${qi}"]`);
 
-    for (const [name, value] of Object.entries(progress.answers || {})) {
-      const input = form.querySelector(`input[name="${CSS.escape(name)}"][value="${CSS.escape(String(value))}"]`);
-      if (input) input.checked = true;
-    }
+    const refreshSheet = () => {
+      let done = 0;
+      qset.forEach(qi => {
+        const answered = progress.answers[qi] !== undefined;
+        if (answered) done++;
+        const cell = sheetCell(qi);
+        cell.classList.toggle('answered', answered);
+        cell.classList.toggle('flagged', flags.has(qi));
+      });
+      app.querySelector('#mock-stats').textContent = `Đã làm ${done}/${qset.length}${flags.size ? ` · 🚩 ${flags.size} câu đánh dấu` : ''}`;
+    };
+    const persist = () => {
+      progress.flags = [...flags];
+      progress.remainingSec = remainingSec;
+      progress.elapsedSec = elapsedSec;
+      save();
+    };
+    refreshSheet();
+
     form.addEventListener('change', e => {
       if (e.target.type !== 'radio' || submitted) return;
-      progress.answers[e.target.name] = e.target.value;
-      progress.remainingSec = remainingSec;
-      save();
+      progress.answers[e.target.name.slice(3)] = Number(e.target.value);
+      refreshSheet();
+      persist();
+    });
+    form.addEventListener('submit', e => e.preventDefault());
+    form.querySelectorAll('.mock-flag').forEach(btn => {
+      btn.onclick = () => {
+        if (submitted) return;
+        const qi = Number(btn.dataset.qi);
+        flags.has(qi) ? flags.delete(qi) : flags.add(qi);
+        btn.classList.toggle('on', flags.has(qi));
+        btn.setAttribute('aria-pressed', String(flags.has(qi)));
+        btn.textContent = `🚩 ${flags.has(qi) ? 'Đã đánh dấu' : 'Đánh dấu'}`;
+        refreshSheet();
+        persist();
+      };
+    });
+    app.querySelectorAll('.sheet-cell').forEach(cell => {
+      cell.onclick = () => {
+        const target = app.querySelector(`#mq-${cell.dataset.qi}`);
+        target.hidden = false;
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.focus({ preventScroll: true });
+      };
     });
 
+    // ---------- Grading ----------
     const grade = autoExpired => {
       if (submitted) return;
       submitted = true;
       clearMockTimer();
-      let score = 0;
-      const answers = test.questions.map((item, qi) => {
-        const checked = form.querySelector(`input[name="mq-${qi}"]:checked`);
-        const val = checked ? Number(checked.value) : -1;
-        const ok = val === item.answer;
-        if (ok) score++;
+      const results = qset.map(qi => {
+        const item = test.questions[qi];
+        const val = progress.answers[qi] ?? -1;
+        const status = val === -1 ? 'blank' : val === item.answer ? 'right' : 'wrong';
         const fb = form.querySelector(`.mcq-group[data-qi="${qi}"] .mcq-feedback`);
+        const letter = String.fromCharCode(65 + item.answer);
         fb.hidden = false;
-        fb.className = `mcq-feedback explain-box${ok ? '' : ' wrong'}`;
-        const correctLetter = String.fromCharCode(65 + item.answer);
-        fb.innerHTML = `<p><span class="${ok ? 'correct-tag' : 'wrong-tag'}">${ok ? '✓ Chính xác' : val === -1 ? `○ Chưa chọn (Đáp án: ${correctLetter})` : `○ Chưa đúng (Đáp án: ${correctLetter})`}</span></p><p>${esc(item.explain)}</p>`;
-        return val;
+        fb.className = `mcq-feedback explain-box${status === 'right' ? '' : ' wrong'}`;
+        fb.innerHTML = `<p><span class="${status === 'right' ? 'correct-tag' : 'wrong-tag'}">${status === 'right' ? '✓ Chính xác' : status === 'blank' ? `○ Chưa chọn (Đáp án: ${letter})` : `○ Chưa đúng (Đáp án: ${letter})`}</span></p><p>${esc(item.explain)}</p>`;
+        const cell = sheetCell(qi);
+        cell.classList.remove('answered');
+        cell.classList.add(status);
+        form.querySelector(`.mcq-group[data-qi="${qi}"]`).dataset.status = status;
+        return { qi, val, status, part: partOf(test, qi, passageOf) };
       });
       form.querySelectorAll('input[type="radio"]').forEach(el => (el.disabled = true));
-      app.querySelector('#mock-submit').disabled = true;
+      form.querySelectorAll('.mock-flag').forEach(el => (el.disabled = true));
       pauseBtn.disabled = true;
+      app.querySelector('#mock-submit').hidden = true;
+      app.querySelector('#mock-legend').innerHTML = '<span class="sw right"></span>Đúng <span class="sw wrong"></span>Sai <span class="sw blank"></span>Bỏ trống';
 
-      const pct = Math.round((score / test.questions.length) * 100);
-      const spentSec = test.minutes * 60 - remainingSec;
+      const score = results.filter(r => r.status === 'right').length;
+      const total = results.length;
+      const pct = Math.round((score / total) * 100);
+      const spentSec = exam ? test.minutes * 60 - remainingSec : elapsedSec;
+      const scaled = exam && isFullReading(test) ? estimateReading(score) : null;
+
       data.studyHistory.push({
-        skill: 'Thi thử PDF',
+        skill: exam ? 'Thi thử PDF' : 'Luyện đề',
         testId: test.id,
-        title: test.title,
+        title,
         at: Date.now(),
         score,
-        total: test.questions.length,
-        answers
+        total,
+        answers: results.map(r => r.val),
+        mode: progress.mode,
+        spentSec,
+        ...(scaled ? { scaled: scaled.mid } : {})
       });
       delete data.mockProgress;
       save();
 
-      app.querySelector('#mock-result').innerHTML = `
-        <div class="card">
-          <h2>${autoExpired ? 'Hết giờ! ' : ''}Kết quả: ${score}/${test.questions.length} câu đúng (${pct}%)</h2>
-          <p class="muted">Thời gian làm bài: ${formatTime(spentSec)} / ${formatTime(test.minutes * 60)} · Đã lưu vào Tiến bộ.</p>
-          <div class="row">
-            <button type="button" id="mock-retry" class="primary">Làm lại đề này</button>
+      const byPart = new Map();
+      results.forEach(r => {
+        const s = byPart.get(r.part) || { right: 0, wrong: 0, blank: 0 };
+        s[r.status]++;
+        byPart.set(r.part, s);
+      });
+      const count = st => results.filter(r => r.status === st).length;
+      const wrongOrBlank = results.filter(r => r.status !== 'right').map(r => r.qi);
+
+      const resultEl = app.querySelector('#mock-result');
+      resultEl.innerHTML = `
+        <div class="card mock-score">
+          <div class="mock-score-main">
+            <div>
+              <span class="eyebrow">${autoExpired ? '⏰ HẾT GIỜ · ĐÃ TỰ NỘP BÀI' : '✅ ĐÃ NỘP BÀI'}</span>
+              <div class="mock-score-big">${score}<span>/${total}</span></div>
+              <p class="muted" style="margin:0">Đúng ${pct}% · Thời gian ${formatTime(spentSec)}${exam ? ` / ${formatTime(test.minutes * 60)}` : ''}</p>
+            </div>
+            ${scaled ? `
+              <div class="mock-scaled">
+                <small>Điểm Reading quy đổi</small>
+                <strong>≈ ${scaled.mid}</strong><span>/495</span>
+                <small>khoảng ${scaled.low}–${scaled.high}</small>
+              </div>` : ''}
+          </div>
+          ${scaled ? '<p class="muted mock-note">Điểm quy đổi là ước tính theo bảng tham khảo phổ biến; điểm thi thật do ETS chấm theo thang riêng của từng đề.</p>' : ''}
+          <table class="mock-parts">
+            <thead><tr><th>Phần</th><th>Đúng</th><th>Sai</th><th>Bỏ trống</th><th>Tỉ lệ đúng</th></tr></thead>
+            <tbody>
+              ${[...byPart.entries()].map(([p, s]) => {
+                const n = s.right + s.wrong + s.blank;
+                const r = Math.round((s.right / n) * 100);
+                return `<tr><td><strong>${p}</strong></td><td>${s.right}</td><td>${s.wrong}</td><td>${s.blank}</td><td><div class="mock-bar"><span style="width:${r}%"></span></div> ${r}%</td></tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+          <div class="row mock-filters" role="group" aria-label="Lọc câu khi xem lại">
+            <span class="muted">Xem lại:</span>
+            <button type="button" class="mock-filter active" data-f="all">Tất cả (${total})</button>
+            <button type="button" class="mock-filter" data-f="wrong">Sai (${count('wrong')})</button>
+            <button type="button" class="mock-filter" data-f="blank">Bỏ trống (${count('blank')})</button>
+            <button type="button" class="mock-filter" data-f="flag">Đã đánh dấu (${flags.size})</button>
+          </div>
+          <div class="row" style="margin-top:12px">
+            ${wrongOrBlank.length ? `<button type="button" class="primary" id="mock-redo-wrong">🔁 Luyện lại ${wrongOrBlank.length} câu sai / bỏ trống</button>` : ''}
+            <button type="button" id="mock-retry">Làm lại cả đề</button>
             <button type="button" id="mock-list">Chọn đề khác</button>
           </div>
         </div>
       `;
-      app.querySelector('#mock-retry').onclick = () => startTest(idx, true);
-      app.querySelector('#mock-list').onclick = drawList;
-      app.querySelector('#mock-result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+      const applyFilter = f => {
+        resultEl.querySelectorAll('.mock-filter').forEach(b => b.classList.toggle('active', b.dataset.f === f));
+        const groups = [...form.querySelectorAll('.mcq-group')];
+        groups.forEach(g => {
+          const qi = Number(g.dataset.qi);
+          g.hidden = !(f === 'all' || (f === 'flag' ? flags.has(qi) : g.dataset.status === f));
+        });
+        form.querySelectorAll('.passage-box[data-pbox]').forEach(box => {
+          box.hidden = !groups.some(g => !g.hidden && g.dataset.pg === box.dataset.pbox);
+        });
+        app.querySelectorAll('.sheet-cell').forEach(c => {
+          const g = form.querySelector(`#mq-${c.dataset.qi}`);
+          c.classList.toggle('dim', g.hidden);
+        });
+      };
+      resultEl.querySelectorAll('.mock-filter').forEach(b => (b.onclick = () => applyFilter(b.dataset.f)));
+      resultEl.querySelector('#mock-redo-wrong')?.addEventListener('click', () =>
+        startTest(idx, { fresh: true, mode: 'practice', qset: wrongOrBlank, label: 'câu sai' }));
+      resultEl.querySelector('#mock-retry').onclick = () => startTest(idx, { fresh: true, mode: progress.mode, qset: progress.qset, label: progress.label });
+      resultEl.querySelector('#mock-list').onclick = drawList;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     };
 
-    form.onsubmit = e => {
-      e.preventDefault();
-      grade(false);
+    app.querySelector('#mock-submit').onclick = () => {
+      const left = qset.filter(qi => progress.answers[qi] === undefined).length;
+      const msg = left ? `Bạn còn ${left} câu chưa làm. Vẫn nộp bài?` : 'Nộp bài và xem kết quả?';
+      if (window.confirm(msg)) grade(false);
     };
-
     pauseBtn.onclick = () => {
       paused = !paused;
       pauseBtn.textContent = paused ? 'Tiếp tục' : 'Tạm dừng';
+      form.classList.toggle('mock-paused', paused);
     };
-
-    app.querySelector('#mock-back').onclick = drawList;
+    app.querySelector('#mock-back').onclick = () => {
+      persist();
+      drawList();
+    };
 
     activeMockTimer = setInterval(() => {
       if (!document.body.contains(timerEl)) {
@@ -820,14 +1071,12 @@ function renderMockTests({ app, data, save, esc }) {
         return;
       }
       if (paused || submitted) return;
-      remainingSec = Math.max(0, remainingSec - 1);
-      timerEl.textContent = `⏱ ${formatTime(remainingSec)}`;
-      if (remainingSec % 5 === 0 && data.mockProgress === progress) {
-        progress.remainingSec = remainingSec;
-        save();
-      }
-      if (remainingSec <= 60) timerEl.style.color = '#a83c2b';
-      if (remainingSec === 0) grade(true);
+      if (exam) remainingSec = Math.max(0, remainingSec - 1);
+      else elapsedSec++;
+      timerEl.textContent = `⏱ ${formatTime(exam ? remainingSec : elapsedSec)}`;
+      if ((exam ? remainingSec : elapsedSec) % 5 === 0 && data.mockProgress === progress) persist();
+      if (exam && remainingSec <= 300) timerEl.classList.add('warn');
+      if (exam && remainingSec === 0) grade(true);
     }, 1000);
   };
 
