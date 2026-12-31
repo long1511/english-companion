@@ -11,7 +11,7 @@ export const MOCK_TESTS = [
     title: 'Grammar Review Test 1 (Part 5 & 6 · 26 câu)',
     source: 'grammar-review-test-1.pdf',
     minutes: 20,
-    level: 'Chặng 1–2 · Nền tảng → 500',
+    level: 'Chặng 3 · Ngữ pháp nền tảng',
     desc: 'Trọng tâm: Hòa hợp chủ vị, câu bị động, chia thì, danh động từ / to-V.',
     questions: [
       { q: '1. The new managing director ______ a more effective management structure.', options: ['propose', 'proposed', 'proposal', 'proposing'], answer: 1, explain: 'Cần động từ chia thì cho chủ ngữ "The new managing director": proposed (đã đề xuất).' },
@@ -52,7 +52,7 @@ export const MOCK_TESTS = [
     title: 'Grammar Review Test 2 (Part 5 · 16 câu)',
     source: 'grammar-review-test-2.pdf',
     minutes: 12,
-    level: 'Chặng 1–2 · Từ loại & So sánh',
+    level: 'Chặng 3 · Từ loại & So sánh',
     desc: 'Trọng tâm: Danh từ, Tính từ, Trạng từ, Đại từ & So sánh hơn/nhất.',
     questions: [
       { q: '1. Several samples of office uniforms will be on display in the lobby for the ______ of the week.', options: ['remaining', 'remainder', 'remained', 'remain'], answer: 1, explain: 'Giữa "the" và "of" cần Danh từ: remainder (phần còn lại).' },
@@ -78,7 +78,7 @@ export const MOCK_TESTS = [
     title: 'Grammar Review Test 3 (Part 5 & 6 · 26 câu)',
     source: 'grammar-review-test-3.pdf',
     minutes: 20,
-    level: 'Chặng 2–3 · 500 → 650',
+    level: 'Chặng 3 · Liên từ & Mệnh đề',
     desc: 'Trọng tâm: Liên từ, giới từ, mệnh đề quan hệ và cấu trúc song song.',
     questions: [
       { q: '1. Ms. Lee will reserve the meeting room ______ Ms. Leno prepares copies of the meeting agenda.', options: ['also', 'than', 'moreover', 'while'], answer: 3, explain: 'Cần liên từ nối 2 mệnh đề diễn ra đồng thời: while (trong khi).' },
@@ -120,7 +120,7 @@ export const MOCK_TESTS = [
     title: 'Đề mô phỏng Bài 53 (Part 7 Email/Letter/Double · 15 câu)',
     source: 'kiem-tra-mo-phong-thuc-teb53.pdf',
     minutes: 20,
-    level: 'Chặng 3 · Mục tiêu 650',
+    level: 'Chặng 3 · Part 7 Thư tín',
     desc: 'Trọn bộ 4 đoạn Part 7 (3 đoạn đơn + 1 cặp đoạn kép Email & Notice) trích từ đề B53.',
     questions: [
       {
@@ -157,7 +157,7 @@ export const MOCK_TESTS = [
     title: 'Đề mô phỏng Bài 54 (Part 7 Quảng cáo · 15 câu)',
     source: 'kiem-tra-mo-phong-thuc-teb54.pdf',
     minutes: 20,
-    level: 'Chặng 3 · Mục tiêu 650',
+    level: 'Chặng 3 · Part 7 Quảng cáo',
     desc: 'Trọn bộ 4 quảng cáo & review sản phẩm Part 7 trích từ đề B54.',
     questions: [
       {

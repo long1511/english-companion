@@ -332,3 +332,4 @@ nav button.active .couple-badge{background:#fff;color:var(--k-primary-dk)}
 .mock-need { font-size: 14px; margin: 6px 0; }
 .mock-early { font-size: 13px; margin: 4px 0 10px; color: var(--k-coral); }
 .mock-card.not-ready { opacity: .92; }
+.vocab-learning { margin-top: 2px; color: var(--k-primary); font-weight: 700; }

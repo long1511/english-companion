@@ -142,7 +142,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
 
       <div class="card vocab-hero">
         <div class="vocab-stats">
-          <div><span class="stats">${known}</span><small>từ đã thuộc / ${TOTAL_WORDS}</small></div>
+          <div><span class="stats">${known}</span><small>từ đã thuộc / ${TOTAL_WORDS}</small>${srs.size > known ? `<small class="vocab-learning">+ ${srs.size - known} từ đang học</small>` : ''}</div>
           <div><span class="stats">${data.vocabDaily.count}/${DAILY_NEW}</span><small>từ mới hôm nay</small></div>
           <div><span class="stats">${due}</span><small>từ cần ôn hôm nay</small></div>
         </div>
@@ -153,6 +153,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
           <button type="button" id="vocab-quiz">🎯 Đố vui 10 câu</button>
         </div>
         ${lessonTopics(data.lastVideoNum).length ? `<p class="muted" style="margin:10px 0 0">Từ mới được ưu tiên theo bài bạn đang học (Bài ${data.lastVideoNum}): ${lessonTopics(data.lastVideoNum).map(id => esc(TOPICS.find(t => t.id === id)?.title || id)).join(', ')}.</p>` : ''}
+        <p class="muted" style="margin:10px 0 0">ℹ️ Một từ được tính là <strong>đã thuộc</strong> khi bạn nhớ đúng nó ở 3 ngày khác nhau (hôm nay → 1 ngày sau → 3 ngày sau). Từ bấm “Chưa nhớ” hoặc sai 2 lần khi luyện tập sẽ nằm trong mục cần ôn ngay hôm nay.</p>
         ${leftToday ? '' : '<p class="muted" style="margin:10px 0 0">🎉 Bạn đã đạt mục tiêu 10 từ hôm nay! Học thêm cũng được, nhưng nhớ ôn lại các từ cũ nhé.</p>'}
       </div>
 
