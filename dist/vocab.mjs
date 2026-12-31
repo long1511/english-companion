@@ -65,6 +65,9 @@ export function knownVocabCount(data) {
   return known.size;
 }
 
+// Two entries mean the same thing when their Vietnamese meanings match (ignoring case/spaces).
+const sameMeaning = (a, b) => a.meaning.trim().toLowerCase() === b.meaning.trim().toLowerCase();
+
 const shuffle = arr => {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
@@ -315,6 +318,8 @@ export function renderVocab({ app, data, save, esc, speak }) {
       const extra = shuffle(ALL_WORDS.filter(x => x.topic === w.topic && x.id !== w.id));
       const out = [];
       for (const o of [...pool, ...extra]) {
+        // Skip synonyms too (e.g. shop / store both "cửa hàng"): they would be a second right answer.
+        if (sameMeaning(o, w)) continue;
         if (o[field] !== w[field] && !out.includes(o[field])) out.push(o[field]);
         if (out.length === 3) break;
       }
@@ -487,6 +492,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
       const others = shuffle(sameTopic.length >= 3 ? sameTopic : ALL_WORDS.filter(x => x.id !== w.id));
       const distractors = [];
       for (const o of others) {
+        if (sameMeaning(o, w)) continue;
         const label = toMeaning ? o.meaning : o.word;
         if (label !== (toMeaning ? w.meaning : w.word) && !distractors.includes(label)) distractors.push(label);
         if (distractors.length === 3) break;
