@@ -704,7 +704,8 @@ app.addEventListener('click', e => {
   page = d.go;
   save();
   render();
-  if (d.lesson && page === 'home') document.querySelector('.video-player-card')?.scrollIntoView({ block: 'start' });
+  if (d.practice && page === 'home') document.querySelector('#inline-practice')?.scrollIntoView({ block: 'start' });
+  else if (d.lesson && page === 'home') document.querySelector('.video-player-card')?.scrollIntoView({ block: 'start' });
   else window.scrollTo({ top: 0 });
 });
 

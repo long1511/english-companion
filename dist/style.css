@@ -328,3 +328,7 @@ nav button.active .couple-badge{background:#fff;color:var(--k-primary-dk)}
 }
 .roadmap-head { gap: 8px; }
 .roadmap-here { font-size: 12px; font-weight: 800; color: var(--k-primary); }
+.mock-ready { font-size: 12px; font-weight: 800; color: var(--k-mint-dk); }
+.mock-need { font-size: 14px; margin: 6px 0; }
+.mock-early { font-size: 13px; margin: 4px 0 10px; color: var(--k-coral); }
+.mock-card.not-ready { opacity: .92; }
