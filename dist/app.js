@@ -472,7 +472,11 @@ function renderSettings() {
 }
 
 function render() {
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  document.querySelectorAll('nav button[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === page));
+  // Show the current page on the mobile menu button, e.g. "☰ 📚 Từ vựng".
+  const current = document.querySelector(`nav button[data-page="${page}"]`);
+  const label = document.querySelector('.menu-toggle-label');
+  if (label) label.textContent = current ? current.textContent.replace(/\s*\(.*\)\s*$/, '').replace(/🔥\d+/, '').trim() : 'Menu';
   if (MAIN_PAGES.includes(page) && data.lastPage !== page) {
     data.lastPage = page;
     save();
@@ -660,12 +664,37 @@ function bindChat() {
   document.querySelector('.chat').scrollTop = 99999;
 }
 
-document.querySelectorAll('nav button').forEach(b => {
+// ---------- Mobile menu popup ----------
+// On phones the nav is hidden behind a "☰ Menu" button and opens as a popup of big tiles.
+const menuToggle = document.querySelector('.menu-toggle');
+const menuBackdrop = document.querySelector('.menu-backdrop');
+function setMenu(open) {
+  document.body.classList.toggle('menu-open', open);
+  menuToggle?.setAttribute('aria-expanded', String(open));
+  if (menuBackdrop) menuBackdrop.hidden = !open;
+  if (open) document.querySelector('nav button.active, nav button[data-page]')?.focus();
+}
+menuToggle?.addEventListener('click', () => setMenu(!document.body.classList.contains('menu-open')));
+menuBackdrop?.addEventListener('click', () => setMenu(false));
+document.querySelector('.menu-close')?.addEventListener('click', () => {
+  setMenu(false);
+  menuToggle?.focus();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.body.classList.contains('menu-open')) {
+    setMenu(false);
+    menuToggle?.focus();
+  }
+});
+
+document.querySelectorAll('nav button[data-page]').forEach(b => {
   b.onclick = () => {
     recognition?.abort();
     window.speechSynthesis?.cancel();
     page = b.dataset.page;
+    setMenu(false);
     render();
+    window.scrollTo({ top: 0 });
   };
 });
 
