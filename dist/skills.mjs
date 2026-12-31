@@ -13,7 +13,8 @@ import { ETS_TESTS } from './ets_tests.mjs';
 
 // Full ETS Reading tests first, then the shorter course practice tests.
 const MOCK_TESTS = [...ETS_TESTS, ...PDF_MOCK_TESTS];
-import { renderVocab, knownVocabCount, TOTAL_WORDS } from './vocab.mjs';
+import { renderVocab, knownVocabCount, TOTAL_WORDS, vocabSnapshot, topicInfo } from './vocab.mjs';
+import { lessonTopics, lessonToRevise, groupLabel, PART_GROUP, dayNumber, stages } from './links.mjs';
 
 let activeMockTimer = null;
 function clearMockTimer() {
@@ -428,6 +429,8 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
       <h1>Cùng học tiếng Anh nào! 🚀</h1>
       <p>Chọn một bài, xem video rồi làm bài tập ngay bên dưới. Học xong bấm “Đánh dấu đã học xong” để nhận dấu ✓ nhé!</p>
 
+      ${todayPlan(data, esc)}
+
       <div class="card">
         <div class="row" style="justify-content:space-between">
           <div>
@@ -488,6 +491,8 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
         ` : ''}
       </section>
 
+      ${lessonWordsCard(data, current, esc)}
+
       <div id="inline-practice"></div>
 
       <h2 class="section">Danh sách 50 bài học</h2>
@@ -508,7 +513,7 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
           if (LESSON_QUIZZES[v.num]) tags.push(`${LESSON_QUIZZES[v.num].questions.length} câu BT`);
           if (v.pdfs?.length) tags.push(`${v.pdfs.length} PDF`);
           if (v.grammarIds?.length) tags.push('Ngữ pháp');
-          if (v.vocabIds?.length) tags.push('Từ vựng');
+          if (v.vocabIds?.length || lessonTopics(v.num).length) tags.push('Từ vựng');
           if (v.listeningIds?.length) tags.push('Nghe');
           if (v.readingIds?.length) tags.push('Đọc');
           return `
@@ -601,8 +606,15 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
     }
 
     app.querySelector('#toggle-watched').onclick = () => {
-      if (data.watchedVideos.includes(current.num)) data.watchedVideos = data.watchedVideos.filter(n => n !== current.num);
-      else data.watchedVideos.push(current.num);
+      if (data.watchedVideos.includes(current.num)) {
+        data.watchedVideos = data.watchedVideos.filter(n => n !== current.num);
+        if (data.daily) data.daily.lessons = data.daily.lessons.filter(n => n !== current.num);
+      } else {
+        data.watchedVideos.push(current.num);
+        const day = dayNumber();
+        if (data.daily?.day !== day) data.daily = { day, lessons: [] };
+        if (!data.daily.lessons.includes(current.num)) data.daily.lessons.push(current.num);
+      }
       save();
       draw();
     };
@@ -647,6 +659,122 @@ export function renderCourse({ app, data, save, esc, speak, speakSequence }) {
   draw();
 }
 
+// ---------- "Hôm nay học gì": lesson → vocabulary → weakest Part ----------
+function todayPlan(data, esc) {
+  const day = dayNumber();
+  const isToday = ts => Math.floor(ts / 86400000) === day;
+  const daily = data.daily?.day === day ? data.daily : { day, lessons: [] };
+  const watched = data.watchedVideos || [];
+
+  const next = COURSE_VIDEOS.find(v => !watched.includes(v.num));
+  const doneLesson = daily.lessons.length ? COURSE_VIDEOS.find(v => v.num === daily.lessons.at(-1)) : null;
+  const lesson = doneLesson || next;
+
+  const v = vocabSnapshot(data);
+  const topics = lessonTopics(lesson?.num);
+  const vocabDone = v.due === 0 && v.newToday >= v.dailyGoal;
+  const vocabText = [v.due ? `ôn ${v.due} từ đến hạn` : '', v.newToday < v.dailyGoal ? `học ${v.dailyGoal - v.newToday} từ mới` : ''].filter(Boolean).join(' + ');
+  const vocabAttrs = !v.due && topics.length && lesson ? `data-go="vocab" data-vocab-topics="${topics.join(',')}" data-from="${lesson.num}"` : 'data-go="vocab"';
+
+  const weak = weakestPart(data);
+  const practiced = (data.studyHistory || []).some(h => h.testId && isToday(h.at));
+
+  const items = [
+    {
+      done: Boolean(doneLesson),
+      icon: '🎬',
+      title: doneLesson ? `Đã học xong ${doneLesson.title}` : next ? `Học ${next.title}` : 'Bạn đã học hết 50 bài 🎉',
+      sub: doneLesson ? 'Muốn học thêm thì chọn bài tiếp theo bên dưới.' : next ? `${groupLabel(next.group)} · xem xong bấm “Đánh dấu đã học xong”` : 'Ôn lại bài cũ hoặc làm đề thi thử.',
+      btn: !doneLesson && next ? `<button type="button" class="primary" data-go="home" data-lesson="${next.num}">Xem bài ${next.num} →</button>` : ''
+    },
+    {
+      done: vocabDone,
+      icon: '📚',
+      title: vocabDone ? 'Đã xong từ vựng hôm nay' : `Từ vựng: ${vocabText}`,
+      sub: topics.length ? `Từ mới ưu tiên theo Bài ${lesson.num}: ${topics.map(id => esc(topicInfo(id)?.title || id)).join(', ')}` : `${v.newToday}/${v.dailyGoal} từ mới hôm nay`,
+      btn: vocabDone ? '' : `<button type="button" ${vocabAttrs}>${v.due ? 'Ôn tập ngay →' : 'Học từ →'}</button>`
+    },
+    {
+      done: practiced,
+      icon: '🎯',
+      title: practiced ? 'Đã luyện đề hôm nay' : weak ? `Luyện ${weak.part} – phần yếu nhất (${weak.pct}% đúng gần đây)` : 'Làm 1 đề thi thử để tìm Part yếu',
+      sub: weak ? `Lấy từ ${weak.total} câu ${weak.part} ở các lần làm đề gần nhất · không giới hạn giờ` : 'Sau lần đầu, mỗi ngày app sẽ gợi ý Part bạn làm sai nhiều nhất.',
+      btn: practiced ? '' : weak ? `<button type="button" data-go="mock" data-mock-part="${esc(weak.part)}">Luyện ${esc(weak.part)} →</button>` : '<button type="button" data-go="mock">Chọn đề →</button>'
+    }
+  ];
+  const doneCount = items.filter(i => i.done).length;
+  return `
+    <section class="card today-plan">
+      <div class="row" style="justify-content:space-between">
+        <div><span class="eyebrow">📅 HÔM NAY HỌC GÌ</span><h3 style="margin:6px 0 0">${doneCount === 3 ? 'Xong cả 3 việc hôm nay – tuyệt vời! 🌟' : `${doneCount}/3 việc đã xong`}</h3></div>
+        <span class="pill">Học → Ôn từ → Luyện Part yếu</span>
+      </div>
+      <ol class="today-list">
+        ${items.map(i => `
+          <li class="${i.done ? 'done' : ''}">
+            <span class="today-tick" aria-hidden="true">${i.done ? '✓' : i.icon}</span>
+            <span class="today-text"><strong>${i.title}</strong><small>${i.sub}</small></span>
+            ${i.btn}
+          </li>`).join('')}
+      </ol>
+    </section>`;
+}
+
+// Vocabulary topics that go with the open lesson.
+function lessonWordsCard(data, lesson, esc) {
+  const ids = lessonTopics(lesson.num);
+  if (!ids.length) return '';
+  const snap = vocabSnapshot(data, ids);
+  return `
+    <section class="card section lesson-words">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <span class="eyebrow">📚 TỪ VỰNG CỦA BÀI NÀY</span>
+          <h3 style="margin:6px 0 4px">${snap.total} từ · ${snap.known} đã thuộc · ${snap.seen} đã học${snap.due ? ` · <span class="due-text">${snap.due} từ cần ôn</span>` : ''}</h3>
+        </div>
+        <button type="button" class="primary" data-go="vocab" data-vocab-topics="${ids.join(',')}" data-from="${lesson.num}">Học &amp; ôn từ của bài →</button>
+      </div>
+      <div class="row">${ids.map(id => topicInfo(id)).filter(Boolean).map(t => `<span class="mock-chip">${t.emoji} ${esc(t.title)} <small>${t.count} từ</small></span>`).join('')}</div>
+    </section>`;
+}
+
+// ---------- Roadmap 0 → 350 → 500 → 650 for the "Tiến bộ" page ----------
+export function roadmapMarkup(data, esc) {
+  const watched = data.watchedVideos || [];
+  const list = stages();
+  const currentIdx = Math.max(0, list.findIndex(st => st.lessons.some(n => !watched.includes(n))));
+  const reading = latestReadingEstimate(data);
+  const weak = weakestPart(data);
+  const bar = (n, total) => `<div class="progress-bar"><div class="progress-fill" style="width:${total ? Math.round((n / total) * 100) : 0}%"></div></div>`;
+  return `
+    <h2 class="section">🗺️ Lộ trình của bạn</h2>
+    <p class="muted">Mỗi chặng gồm các bài giảng và từ vựng đi kèm. Điểm Reading lấy từ lần thi thử đề Reading 100 câu gần nhất (ước tính).</p>
+    <div class="roadmap">
+      ${list.map((st, i) => {
+        const done = st.lessons.filter(n => watched.includes(n)).length;
+        const words = vocabSnapshot(data, st.topics);
+        const next = st.lessons.find(n => !watched.includes(n));
+        const state = i < currentIdx ? 'passed' : i === currentIdx ? 'current' : 'later';
+        const readingLine = reading
+          ? reading.scaled >= st.readingTarget
+            ? `✅ Reading ≈ ${reading.scaled}/495 – đạt mục tiêu Reading ~${st.readingTarget} của chặng`
+            : `Reading ≈ ${reading.scaled}/495 – còn ~${st.readingTarget - reading.scaled} điểm tới mục tiêu ~${st.readingTarget}`
+          : `Mục tiêu Reading ~${st.readingTarget}/495 · làm đề Reading 100 câu để so sánh`;
+        return `
+          <div class="card roadmap-stage ${state}">
+            <div class="row roadmap-head"><span class="badge">${esc(st.badge)}</span>${state === 'current' ? '<span class="roadmap-here">📍 Bạn đang ở đây</span>' : ''}</div>
+            <h3 style="margin:10px 0 4px">${esc(st.title)}</h3>
+            <p class="muted" style="margin:0 0 10px">${st.groups.map(g => esc(groupLabel(g))).join(' · ')}</p>
+            <small>🎬 ${done}/${st.lessons.length} bài đã học</small>${bar(done, st.lessons.length)}
+            <small>📚 ${words.known}/${words.total} từ đã thuộc (${words.seen} đã học)</small>${bar(words.known, words.total)}
+            <p class="roadmap-reading">${readingLine}</p>
+            ${state === 'current' && next ? `<button type="button" class="primary" data-go="home" data-lesson="${next}">Học tiếp Bài ${next} →</button>` : ''}
+          </div>`;
+      }).join('')}
+    </div>
+    ${weak ? `<div class="card section row" style="justify-content:space-between"><span>🎯 Part yếu nhất gần đây: <strong>${esc(weak.part)}</strong> (${weak.right}/${weak.total} câu đúng, ${weak.pct}%)</span><span class="row"><button type="button" data-go="mock" data-mock-part="${esc(weak.part)}">Luyện ${esc(weak.part)} →</button>${PART_GROUP[weak.part] ? `<button type="button" data-go="home" data-lesson="${lessonToRevise(weak.part, watched)}">📺 Học lại bài giảng</button>` : ''}</span></div>` : ''}`;
+}
+
 // ---------- Mock tests (Study4-style) ----------
 // Reading raw score (0–100) → approximate TOEIC Reading scaled range (5–495).
 // Unofficial reference table: ETS scales each form differently, so this is only an estimate.
@@ -681,6 +809,44 @@ function partOf(test, qi, passageOf) {
   return /Part 7/.test(test.title) && !/Part 6/.test(test.title) ? 'Part 7' : 'Part 6';
 }
 
+// Part → question indexes of a test, in order.
+function testParts(test) {
+  const po = passageIndexes(test);
+  const map = new Map();
+  test.questions.forEach((_, qi) => {
+    const p = partOf(test, qi, po);
+    map.set(p, [...(map.get(p) || []), qi]);
+  });
+  return map;
+}
+
+// Weakest Part over the last 3 graded mock attempts (needs at least 3 questions of that Part).
+export function weakestPart(data) {
+  const recent = (data.studyHistory || []).filter(h => h.parts).slice(-3);
+  const sum = {};
+  for (const h of recent) {
+    for (const [p, [right, total]] of Object.entries(h.parts)) {
+      sum[p] ??= [0, 0];
+      sum[p][0] += right;
+      sum[p][1] += total;
+    }
+  }
+  const rows = Object.entries(sum).filter(([, [, t]]) => t >= 3).map(([p, [r, t]]) => ({ part: `Part ${p}`, right: r, total: t, pct: Math.round((r / t) * 100) }));
+  return rows.sort((a, b) => a.pct - b.pct)[0] || null;
+}
+
+// Test to practise a Part on: the one with that Part that was attempted least.
+function practiceTestIndex(data, part) {
+  const tries = id => (data.studyHistory || []).filter(h => h.testId === id).length;
+  const idx = MOCK_TESTS.map((t, i) => i).filter(i => testParts(MOCK_TESTS[i]).has(part));
+  return idx.sort((a, b) => tries(MOCK_TESTS[a].id) - tries(MOCK_TESTS[b].id))[0] ?? -1;
+}
+
+// Latest Reading estimate from a full timed Reading test.
+export function latestReadingEstimate(data) {
+  return (data.studyHistory || []).filter(h => h.scaled).at(-1) || null;
+}
+
 function renderMockTests({ app, data, save, esc }) {
   clearMockTimer();
   data.studyHistory ??= [];
@@ -693,15 +859,7 @@ function renderMockTests({ app, data, save, esc }) {
   };
   const fmtDate = ts => new Date(ts).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const testById = id => MOCK_TESTS.find(t => t.id === id);
-  const partsOfTest = test => {
-    const po = passageIndexes(test);
-    const map = new Map();
-    test.questions.forEach((_, qi) => {
-      const p = partOf(test, qi, po);
-      map.set(p, [...(map.get(p) || []), qi]);
-    });
-    return map; // part -> question indexes, in order
-  };
+  const partsOfTest = testParts; // part -> question indexes, in order
 
   // Older saved progress stored answers as { 'mq-3': '1' }; normalise to { 3: 1 }.
   const normaliseProgress = p => {
@@ -961,8 +1119,15 @@ function renderMockTests({ app, data, save, esc }) {
       const spentSec = exam ? test.minutes * 60 - remainingSec : elapsedSec;
       const scaled = exam && isFullReading(test) ? estimateReading(score) : null;
 
+      const byPart = new Map();
+      results.forEach(r => {
+        const s = byPart.get(r.part) || { right: 0, wrong: 0, blank: 0 };
+        s[r.status]++;
+        byPart.set(r.part, s);
+      });
       data.studyHistory.push({
         skill: exam ? 'Thi thử PDF' : 'Luyện đề',
+        parts: Object.fromEntries([...byPart].map(([p, st]) => [p.replace('Part ', ''), [st.right, st.right + st.wrong + st.blank]])),
         testId: test.id,
         title,
         at: Date.now(),
@@ -975,13 +1140,6 @@ function renderMockTests({ app, data, save, esc }) {
       });
       delete data.mockProgress;
       save();
-
-      const byPart = new Map();
-      results.forEach(r => {
-        const s = byPart.get(r.part) || { right: 0, wrong: 0, blank: 0 };
-        s[r.status]++;
-        byPart.set(r.part, s);
-      });
       const count = st => results.filter(r => r.status === st).length;
       const wrongOrBlank = results.filter(r => r.status !== 'right').map(r => r.qi);
 
@@ -1001,14 +1159,17 @@ function renderMockTests({ app, data, save, esc }) {
                 <small>khoảng ${scaled.low}–${scaled.high}</small>
               </div>` : ''}
           </div>
+          ${[...byPart.values()].some(st => st.right / (st.right + st.wrong + st.blank) < 0.6) ? '<p class="muted mock-note">Part nào dưới 60% có nút <strong>Học lại</strong>: mở bài giảng đầu tiên của Part đó mà bạn chưa đánh dấu học xong.</p>' : ''}
           ${scaled ? '<p class="muted mock-note">Điểm quy đổi là ước tính theo bảng tham khảo phổ biến; điểm thi thật do ETS chấm theo thang riêng của từng đề.</p>' : ''}
           <table class="mock-parts">
-            <thead><tr><th>Phần</th><th>Đúng</th><th>Sai</th><th>Bỏ trống</th><th>Tỉ lệ đúng</th></tr></thead>
+            <thead><tr><th>Phần</th><th>Đúng</th><th>Sai</th><th>Bỏ trống</th><th>Tỉ lệ đúng</th><th></th></tr></thead>
             <tbody>
               ${[...byPart.entries()].map(([p, s]) => {
                 const n = s.right + s.wrong + s.blank;
                 const r = Math.round((s.right / n) * 100);
-                return `<tr><td><strong>${p}</strong></td><td>${s.right}</td><td>${s.wrong}</td><td>${s.blank}</td><td><div class="mock-bar"><span style="width:${r}%"></span></div> ${r}%</td></tr>`;
+                const lesson = r < 60 && PART_GROUP[p] ? lessonToRevise(p, data.watchedVideos || []) : null;
+                const fix = lesson ? `<button type="button" class="mini-link" data-go="home" data-lesson="${lesson}" title="${esc(groupLabel(PART_GROUP[p]))}">📺 Học lại Bài ${lesson}</button>` : '';
+                return `<tr><td><strong>${p}</strong></td><td>${s.right}</td><td>${s.wrong}</td><td>${s.blank}</td><td><div class="mock-bar"><span style="width:${r}%"></span></div> ${r}%</td><td>${fix}</td></tr>`;
               }).join('')}
             </tbody>
           </table>
@@ -1080,6 +1241,13 @@ function renderMockTests({ app, data, save, esc }) {
     }, 1000);
   };
 
+  // Opened from "Hôm nay học gì": go straight to practising one Part (unless a test is in progress).
+  const focus = data.mockFocus;
+  delete data.mockFocus;
+  if (focus?.part && !data.mockProgress) {
+    const idx = practiceTestIndex(data, focus.part);
+    if (idx >= 0) return startTest(idx, { fresh: true, mode: 'practice', qset: testParts(MOCK_TESTS[idx]).get(focus.part), label: focus.part });
+  }
   drawList();
 }
 

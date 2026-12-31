@@ -1,5 +1,5 @@
 import { checkSentence } from './corrections.mjs';
-import { renderCourse, renderSkill, studySummary } from './skills.mjs';
+import { renderCourse, renderSkill, studySummary, roadmapMarkup } from './skills.mjs';
 import { renderCouple, coupleSync, trackXp } from './couple.mjs';
 
 const topics = [
@@ -330,6 +330,8 @@ function renderProgress() {
         </div>
       `).join('')}
     </div>
+
+    ${roadmapMarkup(data, esc)}
 
     <h2 class="section">Kết quả Lấy gốc, Listening &amp; Reading</h2>
     ${studyItems.length ? studyItems.map(h => `
@@ -685,6 +687,25 @@ document.addEventListener('keydown', e => {
     setMenu(false);
     menuToggle?.focus();
   }
+});
+
+// Links between sections: any element with data-go="<page>" opens that page, optionally at a
+// lesson (data-lesson), a set of vocabulary topics (data-vocab-topics + data-from) or a mock Part (data-mock-part).
+app.addEventListener('click', e => {
+  const el = e.target.closest('[data-go]');
+  if (!el || !app.contains(el)) return;
+  e.preventDefault();
+  const d = el.dataset;
+  recognition?.abort();
+  window.speechSynthesis?.cancel();
+  if (d.lesson) data.lastVideoNum = Number(d.lesson);
+  if (d.vocabTopics) data.vocabFocus = { topics: d.vocabTopics.split(','), from: Number(d.from) || null };
+  if (d.mockPart) data.mockFocus = { part: d.mockPart };
+  page = d.go;
+  save();
+  render();
+  if (d.lesson && page === 'home') document.querySelector('.video-player-card')?.scrollIntoView({ block: 'start' });
+  else window.scrollTo({ top: 0 });
 });
 
 document.querySelectorAll('nav button[data-page]').forEach(b => {

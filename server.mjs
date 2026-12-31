@@ -28,6 +28,7 @@ const STATIC_FILES = {
   '/ets_tests.mjs': 'ets_tests.mjs',
   '/couple.mjs': 'couple.mjs',
   '/couple_games.mjs': 'couple_games.mjs',
+  '/links.mjs': 'links.mjs',
   '/style.css': 'style.css'
 };
 

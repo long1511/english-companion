@@ -303,3 +303,28 @@ nav button.active .couple-badge{background:#fff;color:var(--k-primary-dk)}
 .mock-chip input{width:auto;margin:0}.mock-chip small{margin:0}
 .mock-history{padding:8px 18px 14px;overflow-x:auto}
 @media(max-width:900px){.mock-layout{grid-template-columns:1fr}.mock-sheet{position:static;max-height:none}.mock-sheet-grid{grid-template-columns:repeat(auto-fill,minmax(44px,1fr))}}
+
+/* ===== Links between sections: today plan, lesson words, roadmap ===== */
+.today-plan { border: 2px solid var(--k-primary); }
+.today-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.today-list li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--k-bg); }
+.today-list li.done { opacity: .7; }
+.today-list li.done strong { text-decoration: line-through; }
+.today-tick { flex: 0 0 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #fff; font-size: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.today-list li.done .today-tick { background: var(--k-mint); color: #fff; font-weight: 900; }
+.today-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.today-text small { color: var(--k-soft); }
+.lesson-words .due-text { color: var(--k-coral); }
+.mini-link { padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+.roadmap { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.roadmap-stage small { display: block; margin-top: 8px; }
+.roadmap-stage.current { border: 2px solid var(--k-primary); }
+.roadmap-stage.later { opacity: .75; }
+.roadmap-reading { font-size: 14px; margin: 12px 0; }
+@media (max-width: 900px) {
+  .roadmap { grid-template-columns: 1fr; }
+  .today-list li { flex-wrap: wrap; }
+  .today-list li > button { margin-left: 46px; }
+}
+.roadmap-head { gap: 8px; }
+.roadmap-here { font-size: 12px; font-weight: 800; color: var(--k-primary); }

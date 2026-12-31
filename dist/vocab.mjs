@@ -1,6 +1,7 @@
 // "📚 Từ vựng" page: flashcards, spaced review and a quick quiz over the TOEIC word bank.
 import { VOCAB_BANK } from './vocab_bank.mjs';
 import { VOCAB_TOPICS } from './curriculum.mjs';
+import { lessonTopics } from './links.mjs';
 
 const DAY_MS = 86400000;
 const DAILY_NEW = 10;
@@ -65,6 +66,27 @@ export function knownVocabCount(data) {
   return known.size;
 }
 
+// Counts used by the "Hôm nay học gì" card and the roadmap (topicIds limits the counts to those topics).
+export function vocabSnapshot(data, topicIds) {
+  const srs = loadSrs(data);
+  const t = today();
+  const words = topicIds ? ALL_WORDS.filter(w => topicIds.includes(w.topic)) : ALL_WORDS;
+  const daily = data.vocabDaily?.day === t ? data.vocabDaily.count : 0;
+  return {
+    total: words.length,
+    seen: words.filter(w => srs.has(w.id)).length,
+    known: words.filter(w => (srs.get(w.id)?.box || 0) >= KNOWN_BOX).length,
+    due: words.filter(w => srs.has(w.id) && srs.get(w.id).due <= t).length,
+    newToday: daily,
+    dailyGoal: DAILY_NEW
+  };
+}
+
+export const topicInfo = id => {
+  const t = TOPICS.find(x => x.id === id);
+  return t ? { id: t.id, emoji: t.emoji, title: t.title, count: t.words.length } : null;
+};
+
 // Two entries mean the same thing when their Vietnamese meanings match (ignoring case/spaces).
 const sameMeaning = (a, b) => a.meaning.trim().toLowerCase() === b.meaning.trim().toLowerCase();
 
@@ -86,9 +108,25 @@ export function renderVocab({ app, data, save, esc, speak }) {
     storeSrs(data, srs);
     save();
   };
+  // Opened from a lesson ("Ôn từ của bài này"): show that lesson's topics first.
+  const focus = data.vocabFocus;
+  delete data.vocabFocus;
+  let returnLesson = focus?.from || null;
+
   const isKnown = w => (srs.get(w.id)?.box || 0) >= KNOWN_BOX;
-  const dueWords = () => ALL_WORDS.filter(w => srs.has(w.id) && srs.get(w.id).due <= today());
-  const newWords = topicId => ALL_WORDS.filter(w => !srs.has(w.id) && (!topicId || w.topic === topicId));
+  const inTopics = (w, ids) => !ids || ids.includes(w.topic);
+  const dueWords = ids => ALL_WORDS.filter(w => inTopics(w, ids) && srs.has(w.id) && srs.get(w.id).due <= today());
+  // New words: a single topic, a list of topics, or (no argument) every topic with the
+  // current lesson's topics first, so "Học từ mới" follows the course.
+  const newWords = topicId => {
+    if (Array.isArray(topicId)) return ALL_WORDS.filter(w => !srs.has(w.id) && topicId.includes(w.topic));
+    if (topicId) return ALL_WORDS.filter(w => !srs.has(w.id) && w.topic === topicId);
+    const first = lessonTopics(data.lastVideoNum);
+    const fresh = ALL_WORDS.filter(w => !srs.has(w.id));
+    return [...fresh.filter(w => first.includes(w.topic)), ...fresh.filter(w => !first.includes(w.topic))];
+  };
+  const goBack = () => (returnLesson && focus?.topics ? drawFocus(focus.topics) : drawHome());
+  const backToLesson = () => (returnLesson ? `<button type="button" data-go="home" data-lesson="${returnLesson}">← Về Bài ${returnLesson}</button>` : '');
   const sayWord = text => speak(text, 0.85);
 
   // ---------- Overview ----------
@@ -114,6 +152,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
           <button type="button" id="vocab-review" class="${due ? 'vocab-due' : ''}" ${due ? '' : 'disabled'}>🔁 Ôn tập${due ? ` (${Math.min(due, REVIEW_MAX)})` : ' – chưa có từ cần ôn'}</button>
           <button type="button" id="vocab-quiz">🎯 Đố vui 10 câu</button>
         </div>
+        ${lessonTopics(data.lastVideoNum).length ? `<p class="muted" style="margin:10px 0 0">Từ mới được ưu tiên theo bài bạn đang học (Bài ${data.lastVideoNum}): ${lessonTopics(data.lastVideoNum).map(id => esc(TOPICS.find(t => t.id === id)?.title || id)).join(', ')}.</p>` : ''}
         ${leftToday ? '' : '<p class="muted" style="margin:10px 0 0">🎉 Bạn đã đạt mục tiêu 10 từ hôm nay! Học thêm cũng được, nhưng nhớ ôn lại các từ cũ nhé.</p>'}
       </div>
 
@@ -177,7 +216,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
         <button type="button" class="primary" id="list-learn" ${newWords(t.id).length ? '' : 'disabled'}>✨ Học các từ chưa học</button>
       </div>
     `;
-    app.querySelector('#vocab-back').onclick = drawHome;
+    app.querySelector('#vocab-back').onclick = goBack;
     app.querySelectorAll('.say').forEach(b => (b.onclick = () => sayWord(b.dataset.say)));
     app.querySelector('#list-learn').onclick = () => {
       const words = newWords(t.id).slice(0, SESSION_MAX);
@@ -250,7 +289,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
       };
       app.querySelector('#say-word').onclick = () => sayWord(w.word);
       app.querySelector('#say-ex').onclick = () => sayWord(w.ex);
-      app.querySelector('#cards-exit').onclick = drawHome;
+      app.querySelector('#cards-exit').onclick = goBack;
       app.querySelector('#grade-yes').onclick = () => {
         queue.shift();
         if (!retried.has(w.id)) {
@@ -283,12 +322,13 @@ export function renderVocab({ app, data, save, esc, speak }) {
           ${practice ? `<p>Luyện tập: <strong>${practice.firstTry}/${practice.asked}</strong> câu đúng ngay lần đầu.${practice.weak.length ? ` Các từ cần ôn thêm hôm nay: <strong lang="en">${practice.weak.map(esc).join(', ')}</strong>.` : ' Không sai từ nào – tuyệt vời! 🌟'}</p>` : ''}
           <p class="muted">Các từ sẽ quay lại để ôn sau 1, 3, 7, 14 và 30 ngày – ôn đều là nhớ lâu!</p>
           <div class="row" style="justify-content:center">
+            ${backToLesson()}
             <button type="button" class="primary" id="done-quiz">🎯 Đố vui ngay</button>
             <button type="button" id="done-home">← Về trang từ vựng</button>
           </div>
         </div>
       `;
-      app.querySelector('#done-home').onclick = drawHome;
+      app.querySelector('#done-home').onclick = () => (returnLesson ? drawFocus(focus.topics) : drawHome());
       app.querySelector('#done-quiz').onclick = startQuiz;
     };
 
@@ -392,7 +432,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
           <div id="prac-feedback" role="status"></div>
         </div>
       `;
-      app.querySelector('#prac-exit').onclick = drawHome;
+      app.querySelector('#prac-exit').onclick = goBack;
       app.querySelector('#prac-say')?.addEventListener('click', () => sayWord(w.word));
       if (round.kind !== 'word') sayWord(w.word);
       app.querySelectorAll('.quiz-option').forEach(b => {
@@ -444,7 +484,7 @@ export function renderVocab({ app, data, save, esc, speak }) {
       const input = app.querySelector('#prac-input');
       const fb = app.querySelector('#prac-feedback');
       input.focus();
-      app.querySelector('#prac-exit').onclick = drawHome;
+      app.querySelector('#prac-exit').onclick = goBack;
       app.querySelector('#prac-more').onclick = () => {
         shown = Math.min(target.length, shown + 1);
         app.querySelector('#prac-hint').textContent = hintText();
@@ -571,5 +611,49 @@ export function renderVocab({ app, data, save, esc, speak }) {
     drawQ();
   };
 
-  drawHome();
+  // ---------- Words of one lesson ----------
+  const drawFocus = ids => {
+    const list = ids.map(id => TOPICS.find(t => t.id === id)).filter(Boolean);
+    const fresh = newWords(ids).length;
+    const due = dueWords(ids).length;
+    app.innerHTML = `
+      <div class="row">${backToLesson()}<button type="button" id="focus-all">📚 Cả kho từ vựng</button></div>
+      <span class="eyebrow" style="margin-top:16px;display:block">📚 TỪ VỰNG CỦA BÀI ${returnLesson ?? ''}</span>
+      <h1>Học từ đi kèm bài học</h1>
+      <p>Các từ này hay gặp trong phần bài vừa học. Học bằng thẻ lật, máy sẽ tự nhắc ôn lại đúng lúc.</p>
+      <div class="row">
+        <button type="button" class="primary" id="focus-new" ${fresh ? '' : 'disabled'}>✨ ${fresh ? `Học ${Math.min(fresh, SESSION_MAX)} từ mới` : 'Đã học hết từ mới'}</button>
+        <button type="button" id="focus-review" class="${due ? 'vocab-due' : ''}" ${due ? '' : 'disabled'}>🔁 ${due ? `Ôn ${Math.min(due, REVIEW_MAX)} từ đến hạn` : 'Chưa có từ cần ôn'}</button>
+      </div>
+      <div class="vocab-topic-grid section">
+        ${list.map(t => {
+          const k = t.words.filter(isKnown).length;
+          const seen = t.words.filter(w => srs.has(w.id)).length;
+          return `
+            <div class="card vocab-topic">
+              <div class="vocab-topic-emoji">${t.emoji}</div>
+              <h3>${esc(t.title)}</h3>
+              <p class="muted" style="margin:0">${t.words.length} từ</p>
+              <div class="progress-bar"><div class="progress-fill" style="width:${Math.round((k / t.words.length) * 100)}%"></div></div>
+              <small style="margin:0 0 10px">${k} đã thuộc · ${seen} đã học</small>
+              <button type="button" class="topic-list" data-topic="${t.id}">Xem từ</button>
+            </div>`;
+        }).join('')}
+      </div>
+    `;
+    app.querySelector('#focus-all').onclick = () => {
+      returnLesson = null;
+      drawHome();
+    };
+    app.querySelector('#focus-new').onclick = () => {
+      const words = newWords(ids).slice(0, SESSION_MAX);
+      if (words.length) startCards(words, 'new');
+    };
+    app.querySelector('#focus-review').onclick = () => startCards(shuffle(dueWords(ids)).slice(0, REVIEW_MAX), 'review');
+    app.querySelectorAll('.topic-list').forEach(b => (b.onclick = () => drawList(b.dataset.topic)));
+    window.scrollTo({ top: 0 });
+  };
+
+  if (focus?.topics?.length) drawFocus(focus.topics);
+  else drawHome();
 }
